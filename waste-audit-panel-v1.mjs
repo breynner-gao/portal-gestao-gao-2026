@@ -55,11 +55,34 @@ export function operatingMetrics(rows,payments,weekly){
   };
 }
 
-export function mountAudit(root,history,downloadDocument,loadSource){
+export function forecastExpenses(periods,payments,billingTitles=[]){
+  return costCompanies.map(({key})=>{
+    const paidByMonth=new Map();
+    for(const [due,cents] of payments?.[key]??[]){
+      const month=competenceFor(due);
+      paidByMonth.set(month,(paidByMonth.get(month)??0)+cents);
+    }
+    const billedByMonth=new Map();
+    for(const [due,cents] of key==='bioreverse'?billingTitles:[]){
+      const month=competenceFor(due);
+      billedByMonth.set(month,(billedByMonth.get(month)??0)+cents);
+    }
+    const previous=[...paidByMonth].sort(([a],[b])=>a.localeCompare(b));
+    const estimates=periods.map(month=>{
+      if(paidByMonth.has(month)||billedByMonth.has(month))return Math.max(paidByMonth.get(month)??0,billedByMonth.get(month)??0);
+      const samples=previous.filter(([key])=>key<month).slice(-3);
+      return samples.length?Math.round(samples.reduce((sum,[,value])=>sum+value,0)/samples.length):null;
+    });
+    return estimates.length&&estimates.every(value=>value!=null)?sumRecorded(estimates):null;
+  });
+}
+
+export function mountAudit(root,history,downloadDocument,loadSource,budgets=null,saveBudget){
   const {records:data,indcom_audit:indcomAudit,billing_titles:billingTitles,documents:attachmentNames}=history;
   const annual=attachmentNames.annual2026;
   const crmTriage=attachmentNames.crm_triage_2026;
   const payments=attachmentNames.confirmedPayments2026;
+  const budgetByMonth=new Map((budgets??[]).map(({month,ceiling_cents})=>[month.slice(0,7),Number(ceiling_cents)]));
   const documented=annual?annualChartRows(data,annual):[];
   root.innerHTML=`<div class="waste-audit-filters">
     <label>Mês <select id="wa-month"></select></label>
@@ -87,6 +110,7 @@ export function mountAudit(root,history,downloadDocument,loadSource){
     <p id="wa-cardPeriod" class="waste-sub" role="status"></p>
     <div id="wa-operatingCards" class="waste-grid"></div>
     <p id="wa-operatingNote" class="waste-sub"></p>
+    <button type="button" id="wa-editBudget" hidden>Definir orçamento mensal</button>
   </section>
   <div id="wa-cards" class="waste-grid"></div>
   ${annual?`<section class="waste-section" aria-labelledby="wa-annualTitle">
@@ -119,6 +143,16 @@ export function mountAudit(root,history,downloadDocument,loadSource){
     <details><summary>Conferência dos MTRs da Indicom</summary><div class="waste-audit-scroll" id="wa-annualIndicom"></div></details>
     <details><summary>Conferência da Bioreverse</summary><div class="waste-audit-scroll" id="wa-annualBio"></div></details>
   </section>`:''}
+  <dialog id="wa-budgetDialog" class="waste-audit-dialog" aria-labelledby="wa-budgetTitle">
+    <div class="waste-audit-dialog-head"><h3 id="wa-budgetTitle">Orçamento de resíduos</h3></div>
+    <form id="wa-budgetForm">
+      <label>Competência <input type="month" name="month" required></label>
+      <label>Teto em R$ <input type="number" name="ceiling" min="0" max="999999999.99" step="0.01" required></label>
+      <p id="wa-budgetStatus" role="status"></p>
+      <button type="submit">Salvar orçamento</button>
+      <button type="button" id="wa-budgetClose">Fechar</button>
+    </form>
+  </dialog>
   <dialog id="wa-detail" class="waste-audit-dialog" aria-labelledby="wa-detailTitle">
     <div class="waste-audit-dialog-head"><div><h3 id="wa-detailTitle"></h3><p id="wa-detailPeriod"></p></div>
     <form method="dialog"><button type="submit" aria-label="Fechar detalhamento">Fechar</button></form></div>
@@ -594,11 +628,51 @@ export function mountAudit(root,history,downloadDocument,loadSource){
   }
   el('costChartClose').onclick=closeCostChart;
 
+  const budgetForm=el('budgetForm');
+  function fillBudget(){
+    const cents=budgetByMonth.get(budgetForm.elements.month.value);
+    budgetForm.elements.ceiling.value=cents==null?'':(cents/100).toFixed(2);
+    el('budgetStatus').textContent='';
+  }
+  budgetForm.elements.month.onchange=fillBudget;
+  el('budgetClose').onclick=()=>el('budgetDialog').close();
+  el('editBudget').hidden=budgets===null||!saveBudget;
+  el('editBudget').onclick=()=>{
+    budgetForm.elements.month.value=el('month').value==='all'?(months.at(-1)??''):el('month').value;
+    fillBudget();
+    el('budgetDialog').showModal();
+  };
+  budgetForm.onsubmit=async event=>{
+    event.preventDefault();
+    const controls=[...budgetForm.elements];
+    if(controls.some(control=>control.disabled))return;
+    const month=budgetForm.elements.month.value;
+    const cents=Math.round(Number(budgetForm.elements.ceiling.value)*100);
+    controls.forEach(control=>{control.disabled=true;});
+    el('budgetStatus').textContent='Salvando…';
+    try{
+      await saveBudget(month,cents);
+      budgetByMonth.set(month,cents);
+      render();
+      el('budgetStatus').textContent='Orçamento salvo.';
+    }catch(error){el('budgetStatus').textContent=error.message;}
+    finally{controls.forEach(control=>{control.disabled=false;});}
+  };
+
   function renderOperatingCards(month,week,day){
     const rows=(annual&&(month==='all'||month.startsWith('2026-'))?documented:data)
       .filter(row=>(month==='all'||row.d.startsWith(month))&&(week==='all'||row.w===week)&&(!day||row.d===day));
-    const {triaged,companies,totalPaid,totalCost}=operatingMetrics(rows,payments,week!=='all');
-    const period=month==='all'?'Todos os meses':monthName(month);
+    const {triaged,companies}=operatingMetrics(rows,payments,true);
+    const periods=month!=='all'?[month]:week==='all'?months:[...new Set(rows.map(row=>row.d.slice(0,7)))];
+    const financeRows=(annual&&(month==='all'||month.startsWith('2026-'))?documented:data)
+      .filter(row=>periods.includes(row.d.slice(0,7)));
+    const finance=operatingMetrics(financeRows,payments,false);
+    const {totalPaid,totalCost}=finance;
+    const forecast=forecastExpenses(periods,payments,billingTitles);
+    const expected=forecast.every(value=>value!=null)?sumRecorded(forecast):null;
+    const ceiling=periods.every(period=>budgetByMonth.has(period))?sumRecorded(periods.map(period=>budgetByMonth.get(period))):null;
+    const variance=ceiling!=null&&expected!=null?ceiling-expected:null;
+    const period=month!=='all'?monthName(month):week==='all'?'Todos os meses':periods.map(monthName).join(' + ');
     if(week!=='all'&&activeCostSeries!==null) closeCostChart();
     if(activeCostSeries!==null) showCostChart(rows,activeCostSeries,period);
     const card=(title,value,details=[],series=null)=>{
@@ -608,7 +682,7 @@ export function mountAudit(root,history,downloadDocument,loadSource){
       label.textContent=title;
       const main=document.createElement('strong');
       main.textContent=value;
-      if(series!==null&&week==='all'){
+      if(series!==null){
         const chartLink=document.createElement('a');
         chartLink.href='#wa-costChart';
         const chartCaption=document.createElement('small');
@@ -618,7 +692,12 @@ export function mountAudit(root,history,downloadDocument,loadSource){
         chartLink.setAttribute('aria-label',title+' · '+value+' · Ver gráfico');
         chartLink.onclick=event=>{
           event.preventDefault();
-          showCostChart(rows,series,period,true);
+          if(week!=='all'){
+            activeCostSeries=series;
+            navigatePeriod(month,'all');
+            el('costChart').focus();
+            el('costChart').scrollIntoView({block:'start'});
+          }else showCostChart(financeRows,series,period,true);
         };
         node.append(label,chartLink);
       }else node.append(label,main);
@@ -628,7 +707,7 @@ export function mountAudit(root,history,downloadDocument,loadSource){
         line.textContent=detail;
         node.append(line);
       }
-      if(series!==null&&week==='all'){
+      if(series!==null){
         const auditLink=document.createElement('a');
         auditLink.href='#wa-detail';
         auditLink.className='waste-audit-card-action';
@@ -636,7 +715,7 @@ export function mountAudit(root,history,downloadDocument,loadSource){
         auditLink.setAttribute('aria-label','Auditar custo · '+costSeriesLabel(series));
         auditLink.onclick=event=>{
           event.preventDefault();
-          openCostAudit(rows,series,period);
+          openCostAudit(financeRows,series,period);
         };
         node.append(auditLink);
       }
@@ -644,19 +723,23 @@ export function mountAudit(root,history,downloadDocument,loadSource){
     };
     el('operatingCards').replaceChildren(
       card('Roupa triada · CRM GAO',triaged==null?'Sem dados':kg(triaged)+' kg'),
-      ...companies.map(({rate,paid,cost,months},index)=>card(
-        (index===0?'Indicom':'Bioreverse')+' · custo por kg de roupa triada',perKg(cost),
+      ...companies.map(({rate},index)=>card(
+        (index===0?'Indicom':'Bioreverse')+' · custo mensal por kg de roupa triada',perKg(finance.companies[index].cost),
         ['Percentual sobre a roupa triada: '+(rate==null?'—':rateFormat.format(rate)),
-          'Valor pago: '+(paid==null?'—':currency.format(paid/100)),
-          ...(months>0?['Pagamentos confirmados em '+months+(months===1?' competência':' competências')]:[])],index
+          'Valor pago na competência: '+paidText(finance.companies[index].paid),
+          'Gasto previsto: '+paidText(forecast[index])],index
       )),
       card('Indicom + Bioreverse · custo por kg de roupa triada',perKg(totalCost),
-        ['Total pago confirmado: '+paidText(totalPaid)],totalCostSeries)
+        ['Total pago confirmado: '+paidText(totalPaid)],totalCostSeries),
+      card('Orçamento de resíduos',variance==null?(ceiling==null?'Orçamento pendente':'Previsão indisponível'):variance<0?'Acima do orçamento':'Dentro do orçamento',
+        ['Competência: '+period,'Teto orçado: '+paidText(ceiling),'Gasto previsto: '+paidText(expected),
+          ...(variance==null?[]:[(variance<0?'Excedente previsto: ':'Saldo previsto: ')+paidText(Math.abs(variance))])])
     );
     el('operatingNote').textContent=week!=='all'
-      ?'O financeiro está disponível por competência mensal. Selecione todas as semanas para ver os valores.'
-      :'Cada custo divide o valor pago pelo total de roupa triada no período selecionado. O total soma os dois custos antes do arredondamento. Os pagamentos seguem a competência do mês anterior ao vencimento.'+
-        (payments?.snapshot?' Baixas conferidas em '+date(payments.snapshot)+'.':'');
+      ?'Financeiro e custo por kg da competência completa · '+period+'. A triagem e os percentuais seguem o recorte do gráfico.'
+      :'Financeiro por competência do mês anterior ao vencimento. O custo por kg usa o peso triado das competências selecionadas.';
+    el('operatingNote').textContent+=' A previsão usa títulos ou baixas da competência. Sem valor registrado, usa a média de até três competências anteriores com baixa.'+
+      (payments?.snapshot?' Baixas conferidas em '+date(payments.snapshot)+'.':'');
   }
 
   function render(){

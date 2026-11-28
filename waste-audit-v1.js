@@ -58,6 +58,19 @@ async function loadAuditSource(source){
   if(!detail) throw Error('Registros de origem indisponíveis para este perfil.');
   return detail.records;
 }
+async function readBudgets(){
+  const response=await fetch(project+'/rest/v1/waste_monthly_budgets?select=month,ceiling_cents',{headers:headers()});
+  if(!response.ok)throw Error('Orçamento indisponível.');
+  return response.json();
+}
+async function saveBudget(month,ceiling_cents){
+  const response=await fetch(project+'/rest/v1/waste_monthly_budgets?on_conflict=month',{
+    method:'POST',
+    headers:{...headers(),'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},
+    body:JSON.stringify({month:month+'-01',ceiling_cents})
+  });
+  if(!response.ok)throw Error(response.status===403?'Seu perfil não pode alterar o orçamento.':'Não foi possível salvar o orçamento.');
+}
 function bind(root){
   const content=root.querySelector('[data-waste-audit-content]');
   if(!content) return;
@@ -69,15 +82,16 @@ function bind(root){
     status.textContent='Carregando o histórico de resíduos…';
     try{
       const query='/rest/v1/waste_audit_history?id=eq.2026-06-a-2026-11&select=records,indcom_audit,billing_titles,documents';
-      const [response,{mountAudit}]=await Promise.all([
+      const [response,{mountAudit},budgets]=await Promise.all([
         fetch(project+query,{headers:headers()}),
-        import('/waste-audit-panel-v1.mjs?v=22')
+        import('/waste-audit-panel-v1.mjs?v=23'),
+        readBudgets().catch(()=>null)
       ]);
       if(!response.ok) throw Error('Não foi possível consultar o histórico de resíduos.');
       const [history]=await response.json();
       if(!history) throw Error('Histórico indisponível para este perfil.');
       if(!content.isConnected) return;
-      mountAudit(content,history,downloadHistoricalDocument,loadAuditSource);
+      mountAudit(content,history,downloadHistoricalDocument,loadAuditSource,budgets,saveBudget);
       status.hidden=true;
     }catch(error){
       if(!content.isConnected) return;
