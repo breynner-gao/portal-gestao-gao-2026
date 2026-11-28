@@ -1,4 +1,4 @@
-import { annualChartRows, mountWasteChart } from './waste-audit-chart-v1.mjs?v=9';
+import { annualChartRows, mountWasteChart } from './waste-audit-chart-v1.mjs?v=10';
 
 const references = {
   workbook:'Planilha de auditoria',
@@ -74,15 +74,17 @@ export function mountAudit(root,history,downloadDocument,loadSource){
     <div class="wa-chart-head">
       <h3 id="wa-costChartTitle">Custo por kg de roupa triada</h3>
       <div class="waste-audit-mode">
+        <button type="button" id="wa-costChartBack" hidden>Voltar a todos os meses</button>
         <button type="button" id="wa-costChartAudit">Auditar período</button>
         <button type="button" id="wa-costChartClose">Voltar ao gráfico de resíduos</button>
       </div>
     </div>
-    <p class="waste-sub">Clique em uma competência para conferir o cálculo e abrir os documentos.</p>
+    <p class="waste-sub">Clique em um mês para atualizar os cards. Use Auditar período para conferir o cálculo e os documentos.</p>
     <div id="wa-costBars"></div>
   </section>
   <section class="waste-section" aria-labelledby="wa-operatingTitle">
     <h3 id="wa-operatingTitle">Triagem, coleta e custo</h3>
+    <p id="wa-cardPeriod" class="waste-sub" role="status"></p>
     <div id="wa-operatingCards" class="waste-grid"></div>
     <p id="wa-operatingNote" class="waste-sub"></p>
   </section>
@@ -134,7 +136,7 @@ export function mountAudit(root,history,downloadDocument,loadSource){
     <p class="waste-sub">Os links disponíveis abrem os pacotes de documentos da coletora. As fontes podem registrar a mesma coleta. Os manifestos usam a data do documento e o SEMAND usa a data do transporte ou da emissão. A coluna de arquivo identifica os PDFs do lote auditado.</p>
   </section>`;
   const el=id=>root.querySelector('#wa-'+id);
-  const updateChart=mountWasteChart(el('chart'),data,annual);
+  const updateChart=mountWasteChart(el('chart'),data,annual,navigatePeriod);
   function referenceLink(key,label){
     const link=document.createElement('a');
     link.href='#wa-refsTitle';
@@ -171,12 +173,14 @@ export function mountAudit(root,history,downloadDocument,loadSource){
   const kg=x=>x===null?'—':nf.format(x/100);
   const date=s=>s.split('-').reverse().join('/');
   const monthName=s=>new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(s+'-01T12:00:00Z'));
-  const months=[...new Set(data.map(r=>r.d.slice(0,7)))];
+  const periodRows=[...new Map([...documented,...data].map(row=>[row.d,row])).values()].sort((a,b)=>a.d.localeCompare(b.d));
+  const months=[...new Set(periodRows.map(r=>r.d.slice(0,7)))];
   const columns=['Triagem GAO','SEMAND INDCOM','SEMAND BIOREVERSE','SEMAND total','MTR cancelado','PDFs INDCOM','Documentos BIOREVERSE','Documentos total'];
   const visibleMetrics=[0,4,5,6,7,8,10,11];
   const options=(node,items)=>node.replaceChildren(...items.map(([val,label])=>new Option(label,val)));
   options(el('month'),[['all','Todos os meses'],...months.map(m=>[m,monthName(m)+(m<'2026-08'?' · histórico':'')])]);
   let mode='monthly';
+  let selectedDay=null;
   function group(rows,key){
     const groups=new Map();
     for(const row of rows){
@@ -201,7 +205,7 @@ export function mountAudit(root,history,downloadDocument,loadSource){
   const inMonth=()=>data.filter(r=>el('month').value==='all'||r.d.startsWith(el('month').value));
   const interval=rows=>date(rows[0].d)+' a '+date(rows.at(-1).d);
   function refreshWeeks(){
-    options(el('week'),[['all','Todas as semanas'],...group(inMonth(),r=>r.w).map(([w,rs])=>[w,w+' · '+interval(rs)])]);
+    options(el('week'),[['all','Todas as semanas'],...group(periodRows.filter(row=>el('month').value==='all'||row.d.startsWith(el('month').value)),r=>r.w).map(([w,rs])=>[w,w+' · '+interval(rs)])]);
   }
   const bioArchiveByMonth={'2026-06':'june','2026-07':'july','2026-10':'october'};
   function evidence(key,label){
@@ -438,7 +442,7 @@ export function mountAudit(root,history,downloadDocument,loadSource){
     el('detailTitle').textContent=label+' · '+weight;
     const month=el('month').selectedOptions[0].textContent;
     const week=el('week').selectedOptions[0].textContent;
-    el('detailPeriod').textContent=id==='bio'?month+' · competência mensal completa':month+' · '+week;
+    el('detailPeriod').textContent=selectedDay?date(selectedDay):id==='bio'?month+' · competência mensal completa':month+' · '+week;
     status.textContent='Carregando registros…';
     container.replaceChildren();
     filter.hidden=true;
@@ -548,10 +552,10 @@ export function mountAudit(root,history,downloadDocument,loadSource){
     const chart=el('costChart'),bars=el('costBars');
     el('costChartTitle').textContent='Custo por kg de roupa triada · '+costSeriesLabel(series);
     const points=costPeriods(rows).map(([month,days])=>({
-      month,days,cost:perSeries(operatingMetrics(days,payments,false),series).cost
+      month,cost:perSeries(operatingMetrics(days,payments,false),series).cost
     }));
     const max=Math.max(0,...points.map(point=>point.cost??0))||1;
-    bars.replaceChildren(...points.map(({month,days,cost})=>{
+    bars.replaceChildren(...points.map(({month,cost})=>{
       const bar=document.createElement('button');
       bar.type='button';
       bar.className='waste-kpi waste-audit-detail-card';
@@ -566,12 +570,14 @@ export function mountAudit(root,history,downloadDocument,loadSource){
       meter.style.visibility=cost==null?'hidden':'visible';
       const value=document.createElement('strong');
       value.textContent=perKg(cost);
-      bar.setAttribute('aria-label',label.textContent+' · '+(cost==null?'Sem custo confirmado':value.textContent)+' · Auditar');
-      bar.onclick=()=>openCostAudit(days,series,label.textContent);
+      bar.setAttribute('aria-label',label.textContent+' · '+(cost==null?'Sem custo confirmado':value.textContent)+' · Selecionar mês');
+      bar.onclick=()=>navigatePeriod(month,'all');
       bar.append(label,meter,value);
       return bar;
     }));
     if(!points.length) bars.textContent='Sem registros no período selecionado.';
+    el('costChartBack').hidden=el('month').value==='all';
+    el('costChartBack').onclick=()=>navigatePeriod('all','all');
     el('costChartAudit').onclick=()=>openCostAudit(rows,series,period);
     el('chart').hidden=true;
     chart.hidden=false;
@@ -588,9 +594,9 @@ export function mountAudit(root,history,downloadDocument,loadSource){
   }
   el('costChartClose').onclick=closeCostChart;
 
-  function renderOperatingCards(month,week){
+  function renderOperatingCards(month,week,day){
     const rows=(annual&&(month==='all'||month.startsWith('2026-'))?documented:data)
-      .filter(row=>(month==='all'||row.d.startsWith(month))&&(week==='all'||row.w===week));
+      .filter(row=>(month==='all'||row.d.startsWith(month))&&(week==='all'||row.w===week)&&(!day||row.d===day));
     const {triaged,companies,totalPaid,totalCost}=operatingMetrics(rows,payments,week!=='all');
     const period=month==='all'?'Todos os meses':monthName(month);
     if(week!=='all'&&activeCostSeries!==null) closeCostChart();
@@ -655,16 +661,20 @@ export function mountAudit(root,history,downloadDocument,loadSource){
 
   function render(){
     renderIndcom();
-    const selected=inMonth().filter(r=>el('week').value==='all'||r.w===el('week').value);
+    const week=el('week').value;
+    const chartRows=inMonth().filter(r=>week==='all'||r.w===week);
+    const selected=selectedDay?chartRows.filter(r=>r.d===selectedDay):chartRows;
     const totals=values(selected);
     const month = el('month').value;
-    renderOperatingCards(month,el('week').value);
+    el('cardPeriod').textContent=selectedDay?date(selectedDay):week!=='all'
+      ?week+(month==='all'?'':' · '+monthName(month)):month==='all'?'Todos os meses':monthName(month);
+    renderOperatingCards(month,week,selectedDay);
     const bioPeriod = bioTitles.filter(([competence]) =>
       month === 'all' ? months.includes(competence) : competence === month
     );
     const bioCents = bioPeriod.reduce((total,[,,cents]) => total + cents,0);
     el('bioTitle').textContent='Títulos BIOREVERSE · '+(bioPeriod.length?kg(bioCents/1.70)+' kg estimados':'sem título no mês');
-    updateChart(selected,el('month').value,el('week').value);
+    updateChart(chartRows,month,week,selectedDay);
     const bioEvidence=r=>{
       const link=evidence(bioArchiveByMonth[r.d.slice(0,7)],r.bio[0]);
       if(!r.bio_correction)return link;
@@ -708,8 +718,15 @@ export function mountAudit(root,history,downloadDocument,loadSource){
     if(manifests.length) table(el('pdf'),['Data','Semana ISO','Empresa','Manifesto ou arquivo','OS','Peso (kg)'],manifests);
     else el('pdf').textContent='Nenhum manifesto no recorte.';
   }
-  el('month').onchange=()=>{refreshWeeks();render()};
-  el('week').onchange=()=>{if(el('week').value!=='all')setMode('weekly');else render()};
+  function navigatePeriod(month,week,day=null){
+    el('month').value=month;
+    refreshWeeks();
+    el('week').value=week;
+    selectedDay=day;
+    setMode(week==='all'?'monthly':'weekly');
+  }
+  el('month').onchange=()=>navigatePeriod(el('month').value,'all');
+  el('week').onchange=()=>navigatePeriod(el('month').value,el('week').value);
   function setMode(next){
     mode=next;
     for(const id of ['monthly','weekly'])el(id).setAttribute('aria-pressed',String(id===mode));

@@ -164,8 +164,8 @@ function button(label,onClick){
   const node=document.createElement('button');node.type='button';node.textContent=label;node.onclick=onClick;return node;
 }
 
-export function mountWasteChart(root,records,annual){
-  let scoped=records,documented=annual?annualChartRows(records,annual):records,month=null,week=null,source='pdf',observer;
+export function mountWasteChart(root,records,annual,navigate){
+  let scoped=records,documented=annual?annualChartRows(records,annual):records,month='all',week='all',day=null,source='pdf',observer;
   root.innerHTML=`<div class="wa-chart-head"><div><h3>Lixo triado e volume por coletora · kg</h3><p class="waste-sub" data-wa-chart-path></p></div>
     <label>Fonte <select data-wa-chart-source></select></label></div>
     <div class="wa-chart-legend"><span>INDCOM</span><span>BIOREVERSE</span><span class="wa-chart-total">Total das coletoras</span><span class="wa-chart-triage">Lixo triado</span><small>Linha tracejada · tendência</small></div>
@@ -179,13 +179,15 @@ export function mountWasteChart(root,records,annual){
     observer?.disconnect();
     const triageOnly=source==='triage';
     root.querySelectorAll('.wa-chart-legend span:not(.wa-chart-triage)').forEach(label=>{label.hidden=triageOnly;});
-    const level=week?'day':month?'week':'month';
-    const view=(source==='pdf'?documented:scoped).filter(row=>(!triageOnly||row.v[0]!=null)&&(!month||row.d.startsWith(month))&&(!week||row.w===week));
+    const level=week!=='all'?'day':month!=='all'?'week':'month';
+    const view=(source==='pdf'?documented:scoped).filter(row=>!triageOnly||row.v[0]!=null);
     const points=seriesFor(view,source,level),path=get('path'),content=get('content');
     path.replaceChildren();
-    if(month) path.append(button('Todos os meses',()=>{month=null;week=null;render();}),document.createTextNode(' › '));
-    if(week) path.append(button(periodLabel(month,'month'),()=>{week=null;render();}),document.createTextNode(' › '));
-    path.append(document.createTextNode(week?periodLabel(week,'week')+' · Dias':month?periodLabel(month,'month')+' · Semanas ISO':'Meses · clique no período para ver as semanas ISO'));
+    if(month!=='all'||week!=='all') path.append(button('Voltar aos meses',()=>navigate('all','all')),document.createTextNode(' › '));
+    if(level==='day'&&month!=='all') path.append(button('Voltar às semanas de '+periodLabel(month,'month'),()=>navigate(month,'all')),document.createTextNode(' › '));
+    if(day) path.append(button('Voltar aos dias da semana',()=>navigate(month,week)),document.createTextNode(' › '));
+    const current=day?periodLabel(day,'day')+' · Dia selecionado':level==='day'?periodLabel(week,'week')+' · Dias':level==='week'?periodLabel(month,'month')+' · Semanas ISO':'Meses';
+    path.append(document.createTextNode(current));
     content.replaceChildren();
     if(!points.length) content.textContent='Sem dados no recorte.';
     else {
@@ -201,11 +203,13 @@ export function mountWasteChart(root,records,annual){
       for(const point of points){
         const summary=triageOnly?point.label+' · Triagem GAO: '+formatDetail(point.triaged,point.totalSorted):point.label+' · '+companies.map((name,i)=>name+': '+formatDetail(point.weights[i],point.totalSorted)).join(' · ')+' · Total das coletoras: '+formatDetail(totalCollected(point.weights),point.totalSorted)+(point.weights.filter(value=>value!==null).length===1?' (uma coletora com dados)':'')+' · Lixo triado: '+formatDetail(point.triaged,point.totalSorted)+(point.partial?' · período parcial':'');
         const action=button('',()=>{
-          if(level==='month'){month=point.key;render();}
-          else if(level==='week'){week=point.key;render();}
-          else details.textContent=summary;
+          if(level==='month')navigate(point.key,'all');
+          else if(level==='week')navigate(month,point.key);
+          else navigate(month,week,point.key);
         });
         action.setAttribute('aria-label',summary);action.title=summary;
+        if(level==='day') action.setAttribute('aria-pressed',String(point.key===day));
+        if(point.key===day) details.textContent=summary;
         action.onfocus=()=>{details.textContent=summary;};
         actions.append(action);
         const label=document.createElement('span');label.textContent=point.label+(point.partial?' *':'');labels.append(label);
@@ -235,11 +239,11 @@ export function mountWasteChart(root,records,annual){
     }
     forecast.append(note,list);
   }
-  return (selected,monthFilter='all',weekFilter='all')=>{
+  return (selected,monthFilter='all',weekFilter='all',dayFilter=null)=>{
     scoped=selected;
     documented=annual&&(monthFilter==='all'||monthFilter.startsWith('2026-'))
       ?annualChartRows(selected,annual).filter(row=>(monthFilter==='all'||row.d.startsWith(monthFilter))&&(weekFilter==='all'||row.w===weekFilter))
       :selected;
-    month=null;week=null;render();
+    month=monthFilter;week=weekFilter;day=dayFilter;render();
   };
 }
