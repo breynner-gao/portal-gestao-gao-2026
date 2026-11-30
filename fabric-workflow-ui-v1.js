@@ -1,5 +1,5 @@
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=4';
-import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=5';
+import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=6';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
 import { purchaseReportStatuses, renderPurchaseReport, formatPurchasePaymentDays } from '/fabric-purchase-report-v1.mjs?v=6';
 import { openReport as openPurchaseReportWindow } from '/relave-report-export-v1.mjs?v=1';
@@ -113,6 +113,12 @@ async function reload(){
   state.factionCountsError=false;
  }catch{
   state.factionCounts=[];state.factionCountsError=true;
+ }
+ if(state.canViewInventory){
+  try{
+   state.supplierProvisions=await loadTable('fabric_supplier_monthly_provisions','month.desc,supplier_label',false);
+   state.supplierProvisionsError=false;
+  }catch{state.supplierProvisions=[];state.supplierProvisionsError=true;}
  }
  try{
   state.budgets=await api('/rest/v1/fabric_monthly_budgets?select=month,ceiling_brl&organization_id=eq.'+state.org+'&order=month.desc');
