@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { audit, costs, hydraulic, isoWeek, recipeStatus } from '../wash-recipe-rules.mjs';
+import { audit, costs, hydraulic, isoWeek, recipeStatus } from '../wash-recipe-rules.js';
 
 const base = {load:60,channelsComplete:true,channels:[
   {code:'A',chamber:10,dose:2,unit:'g/kg',delay:8},

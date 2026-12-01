@@ -63,9 +63,12 @@ async function mount(){ensureNav();if(isLegacyRoute()){goQuality(true);return}if
  h.textContent='Carregando receitas de lavagem…';
  try{
   await window.GAO_AUTH_READY;
-  const {mountWash}=await import('/wash-recipe-ui.mjs');
+  const {mountWash}=await import('/wash-recipe-ui.js?v=1');
   if(isWash()&&h.isConnected&&h.dataset.washMount===id)await mountWash(h,api);
- }catch{if(isWash()&&h.isConnected&&h.dataset.washMount===id)h.textContent='Não foi possível carregar as receitas de lavagem.';}
+ }catch(error){
+  console.error('Receitas de lavagem',error);
+  if(isWash()&&h.isConnected&&h.dataset.washMount===id)h.textContent='Não foi possível carregar as receitas de lavagem. Atualize a página para tentar novamente.';
+ }
  return;
 }const previous=document.getElementById('q142');if(previous)delete previous.dataset.washMount;if(isSewing()){const h=host();if(!h||h.dataset.sewing)return;h.dataset.sewing='1';delete h.dataset.qa2Mode;h.replaceChildren();h.textContent='Carregando Costura…';const mountId=h.dataset.sewingMount=crypto.randomUUID();try{const {mountSewing}=await import('/quality-sewing-v1.mjs?v=19');if(isSewing()&&h.isConnected&&h.dataset.sewingMount===mountId)await mountSewing(h,api)}catch{if(isSewing()&&h.dataset.sewingMount===mountId)h.textContent='Não foi possível carregar a Costura.'}return}const h=host();if(h){delete h.dataset.sewing;delete h.dataset.sewingMount;}layout();if(location.hash==='#qualidade-enxoval')return;await load();if(isRoute()&&!isSewing()&&!isWash())layout()}
 const p=history.pushState,r=history.replaceState;history.pushState=function(){const x=p.apply(this,arguments);setTimeout(mount,60);return x};history.replaceState=function(){const x=r.apply(this,arguments);setTimeout(mount,60);return x};addEventListener('popstate',()=>setTimeout(mount,60));addEventListener('hashchange',()=>setTimeout(mount,60));new MutationObserver(()=>{ensureNav();if(isRoute()&&!document.getElementById('q142'))mount()}).observe(document.documentElement,{childList:true,subtree:true});setTimeout(mount,300);

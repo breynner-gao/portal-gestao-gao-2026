@@ -1,4 +1,4 @@
-import { audit, recipeStatus, costs, hydraulic, isoWeek, number, changes, priceAt } from './wash-recipe-rules.mjs';
+import { audit, recipeStatus, costs, hydraulic, isoWeek, number, changes, priceAt } from './wash-recipe-rules.js?v=1';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
 const fmt = (n, digits=2) => n == null ? '—' : Number(n).toLocaleString('pt-BR',{maximumFractionDigits:digits});
