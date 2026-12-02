@@ -101,3 +101,15 @@ test('data efetiva quita todos os lotes da NF no mês correto sem baixar o saldo
  assert.equal(model.unscheduled.length,0);
  assert.match(renderTextileCosts(model),/Pagamentos registrados no mês/);
 });
+
+test('faturamento previsto de peça pronta agenda vencimentos sem registrar recebimento',()=>{
+ const state={
+  pieceOrders:[{id:'ready',status:'ABERTA',ordered_pieces:1500,unit_price:40,expected_date:'2027-02-09'}],
+  paymentSchedule:[{source_key:'order:ready',invoice_date:'2027-02-05',payment_days:[60,90,120]}],
+ };
+ const model=buildTextileCosts(state,{...options,month:"2027-04"});
+ assert.deepEqual(model.payments.map(row=>[row.date,row.amount]),[['2027-04-06',2000000],['2027-05-06',2000000],['2027-06-05',2000000]]);
+ assert.equal(model.actual.length,0);
+ assert.equal(model.payments[0].invoiceDate,null);
+ assert.match(renderTextileCosts(model,{canManage:true}),/Faturamento previsto/);
+});

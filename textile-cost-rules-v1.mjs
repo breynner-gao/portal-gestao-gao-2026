@@ -88,9 +88,10 @@ export function buildTextileCosts(state,{month,today}={}){
   const days=(schedule?.payment_days||terms.get(orderKey)?.payment_days||row.paymentDays||[]).filter(value=>Number.isInteger(value)&&value>=0&&value<=3650);
   // An actual invoice date is tied to the received source. A partial delivery cannot set the date of the remaining balance.
   const invoiceDate=pending?null:localDay(schedule?.invoice_date);
-  const base=invoiceDate||row.date;
-  return {...row,sourceKey,pending,days,invoiceDate,base,
-   basis:invoiceDate?'Emissão da NF informada':pending?'Entrega prevista como estimativa da emissão':'Recebimento como estimativa da emissão'};
+  const plannedInvoiceDate=pending&&row.category==='ready'?localDay(schedule?.invoice_date):null;
+  const base=invoiceDate||plannedInvoiceDate||row.date;
+  return {...row,sourceKey,pending,days,invoiceDate,plannedInvoiceDate,base,
+   basis:invoiceDate?'Emissão da NF informada':plannedInvoiceDate?'Faturamento previsto':pending?'Entrega prevista como estimativa da emissão':'Recebimento como estimativa da emissão'};
  });
  const payments=[],paid=[],unscheduled=[];
  for(const row of paymentSources){

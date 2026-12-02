@@ -1,5 +1,5 @@
-import {buildTextileCosts,costCategories,shiftMonth} from './textile-cost-rules-v1.mjs?v=4';
-import {renderTextileCosts,renderTextileCostReport,renderSpendingDetails,renderSpendingRow,spendingDetails} from './textile-cost-view-v1.mjs?v=6';
+import {buildTextileCosts,costCategories,shiftMonth} from './textile-cost-rules-v1.mjs?v=5';
+import {renderTextileCosts,renderTextileCostReport,renderSpendingDetails,renderSpendingRow,spendingDetails} from './textile-cost-view-v1.mjs?v=7';
 import {openReport} from './relave-report-export-v1.mjs?v=2';
 const csv=v=>{let t=String(v??'');if(/^[=+@\-\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';};
 const decimal=(v,d=2)=>Number(v).toLocaleString('pt-BR',{useGrouping:false,minimumFractionDigits:d,maximumFractionDigits:d});

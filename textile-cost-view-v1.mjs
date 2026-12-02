@@ -79,12 +79,12 @@ function paymentSettings(model,canManage,failed){
   groups.get(row.sourceKey).push(row);
  }
  return '<details data-fw-detail-key="spend-terms"><summary>Conferir emissão da NF e prazo de pagamento</summary>'+
-  '<p>Informe a emissão da NF nos recebimentos e o prazo em dias corridos. No saldo a receber, o prazo é aplicado à previsão de entrega. Use 30/60/90 para parcelas iguais.</p>'+
+  '<p>Informe a emissão da NF nos recebimentos e o prazo em dias corridos. Nos pedidos de peças prontas, informe o faturamento previsto quando houver. O prazo usa a previsão de entrega quando a data de faturamento não está informada. Use 30/60/90 para parcelas iguais.</p>'+
   [...groups].map(([key,rows])=>{
    const row=rows[0];
    return '<details data-fw-detail-key="spend-terms-'+esc(key)+'"><summary>'+esc(row.order+' · '+row.supplier+' · '+row.document)+' · '+money(sum(rows))+'</summary>'+
     '<form data-fw-form="paymentSchedule"><input type="hidden" name="source_key" value="'+esc(key)+'">'+
-    (row.pending?'':'<label>Emissão da NF<input type="date" name="invoice_date" value="'+esc(row.invoiceDate)+'"></label>')+
+    (row.pending?(row.category==='ready'?'<label>Faturamento previsto<input type="date" name="invoice_date" value="'+esc(row.plannedInvoiceDate)+'"></label>':''):'<label>Emissão da NF<input type="date" name="invoice_date" value="'+esc(row.invoiceDate)+'"></label>')+
     '<label>Prazo em dias<input name="payment_days" value="'+esc(row.days.join('/'))+'" placeholder="Ex.: 90 ou 30/60/90" maxlength="143"></label>'+
     '<button type="submit">Salvar condição</button></form></details>';
   }).join('')+(groups.size?'':'<p>Sem lançamentos para ajustar neste recorte.</p>')+'</details>';
