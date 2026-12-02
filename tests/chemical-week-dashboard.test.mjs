@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {weeklyRows, recipeWeeks, summary} from '../chemical-week-dashboard-v1.mjs';
+import {weeklyRows, recipeWeeks, recipeDays, monthRows, dayRows, summary} from '../chemical-week-dashboard-v1.mjs';
 
 const entry = (week_number, calendar_basis, kg_crm, chemical_consumptions) => ({
   week_year:2026, week_number, calendar_basis,
@@ -21,8 +21,8 @@ test('converte histórico de mL e usa o lançamento ISO para semanas duplicadas'
   assert.equal(historical.cost,null);
   assert.equal(recent.liters,12);
   assert.equal(recent.cost,26);
-  assert.equal(recent.weight,null);
-  assert.equal(recent.pendingWeight,107.472);
+  assert.equal(recent.weight,107472);
+  assert.equal(recent.sourceTonnes,107.472);
 });
 
 test('valor em falta não vira zero e o custo/kg pondera somente semanas comparáveis', () => {
@@ -35,9 +35,9 @@ test('valor em falta não vira zero e o custo/kg pondera somente semanas compar�
   assert.equal(rows[0].cost,null);
   const total = summary(rows);
   assert.equal(total.cost,1300);
-  assert.equal(total.weight,400);
-  assert.equal(total.rateWeeks,2);
-  assert.equal(total.rate,400/300);
+  assert.equal(total.weight,105375);
+  assert.equal(total.rateWeeks,3);
+  assert.equal(total.rate,1300/105275);
 });
 
 test('a receita usa seus apontamentos ISO e separa litros, massa e custo químico', () => {
@@ -52,4 +52,29 @@ test('a receita usa seus apontamentos ISO e separa litros, massa e custo químic
   assert.equal(rows[0].weight,60);
   assert.equal(recipeWeeks([{...row,costChemical:null,chemicalForecast:[{unit:null,quantity:null}]}],'20')[0].liters,null);
   assert.deepEqual(recipeWeeks([row],'01'),[]);
+});
+
+test('mês considera o encerramento de cada semana inteira, sem repartir seu custo', () => {
+  const rows = weeklyRows([],[
+    {...entry(44,'ISO',103.106,[input(5,12)]),sunday:'2026-10-26',saturday:'2026-11-01'},
+    {...entry(45,'ISO',107472,[input(4,15)])}
+  ]);
+  const [november] = monthRows(rows);
+  assert.equal(november.key,'2026-11');
+  assert.equal(november.cost,27);
+  assert.equal(november.weeks.length,2);
+  assert.equal(rows[1].sourceTonnes,null);
+});
+
+test('detalhamento diário mantém sete dias e não reparte saldo semanal', () => {
+  const week = weeklyRows([],[entry(45,'ISO',100,[input(5,12)])])[0];
+  const recipe = {program:'20',date:'2026-11-03',weight:50,costChemical:12,
+    chemicalForecast:[{unit:'L',quantity:1}]};
+  const days = dayRows(week,recipeDays([recipe],'20'));
+  assert.equal(days.length,7);
+  assert.equal(days[0].key,'2026-11-02');
+  assert.equal(days[0].cost,undefined);
+  assert.equal(days[1].cost,12);
+  assert.equal(days[6].key,'2026-11-08');
+  assert.equal(summary(dayRows(week,[])).liters,null);
 });

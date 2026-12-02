@@ -15,9 +15,9 @@ const weekLabel = key => 'S' + key.slice(6) + '/' + key.slice(0,4);
 const dateLabel = date => date.slice(0,10).split('-').reverse().join('/');
 const dateToday = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 
-// The CRM entries for these weeks are on a different scale from the preceding
-// weeks. Keep the recorded figure auditable and omit it from cost/kg until verified.
-const crmPending = new Map([
+// On these five launches both CRM and equipment weights are on the tonne scale.
+// Match the original values so a subsequent correction in the source takes precedence.
+const crmInTonnes = new Map([
   ['2026-W44',103.106], ['2026-W45',107.472], ['2026-W46',106.190],
   ['2026-W47',104.489], ['2026-W48',104.975]
 ]);
@@ -35,7 +35,7 @@ export function weeklyRows(archive, records) {
   const weeks = new Map(archive.map(row => {
     const key = weekKey(2026,row.week);
     return [key, {
-      key, period:row.period, source:'Histórico GAO', products:[],
+      key, ...archiveDates(row.period), period:row.period, source:'Histórico GAO', products:[],
       liters:sum(Object.values(row.products ?? {}).map(number).filter(x => x != null).map(x => x/1000)),
       cost:number(row.costTotal) || null, weight:number(row.crm)
     }];
@@ -49,39 +49,90 @@ export function weeklyRows(archive, records) {
       liters:number(product.consumption_liters), cost:recordedCost(product)
     }));
     const weight = number(row.chemical_week_metrics?.[0]?.kg_crm ?? row.chemical_week_metrics?.kg_crm);
-    const pending = crmPending.get(key) === weight;
+    const inTonnes = row.calendar_basis === 'ISO' && crmInTonnes.get(key) === weight;
     weeks.set(key, {
-      key, period:dateLabel(row.sunday)+' a '+dateLabel(row.saturday),
+      key, start:row.sunday, end:row.saturday, period:dateLabel(row.sunday)+' a '+dateLabel(row.saturday),
       iso:row.calendar_basis === 'ISO', source:row.calendar_basis === 'ISO' ? 'Lançamento ISO' : 'Lançamento legado',
       liters:completeSum(products.map(p => p.liters)), cost:completeSum(products.map(p => p.cost)),
-      weight:pending ? null : weight, pendingWeight:pending ? weight : null, products
+      weight:inTonnes ? Math.round(weight * 1000) : weight, sourceTonnes:inTonnes ? weight : null, products
     });
   }
   return [...weeks.values()].sort((a,b) => a.key.localeCompare(b.key));
 }
 
-export function recipeWeeks(records, program) {
+const dayMs = 86400000;
+const asDate = value => new Date(value+'T00:00:00Z');
+const isoDate = value => new Date(value).toISOString().slice(0,10);
+const addDays = (date, days) => isoDate(asDate(date).getTime()+days*dayMs);
+const monthName = new Intl.DateTimeFormat('pt-BR',{month:'short',year:'numeric',timeZone:'UTC'});
+const groupLabels = {month:'Mês',week:'Semana',day:'Dia'};
+const labelOf = key => key.length === 7 && key.includes('W') === false
+  ? monthName.format(asDate(key+'-01')) : key.includes('W') ? weekLabel(key) : dateLabel(key).slice(0,5);
+
+function archiveDates(period) {
+  const match = /^(\d{2})\/(\d{2}) a (\d{2})\/(\d{2})$/.exec(period);
+  if (!match) return {};
+  const [,first,firstMonth,last,lastMonth] = match;
+  return {start:'2026-'+firstMonth+'-'+first,end:'2026-'+lastMonth+'-'+last};
+}
+
+export function datesInWeek(row) {
+  const days = (asDate(row.end) - asDate(row.start))/dayMs + 1;
+  return Array.from({length:Number.isInteger(days) && days > 0 && days <= 8 ? days : 0}, (_,index) => addDays(row.start,index));
+}
+
+function groupRows(rows, keyForRow) {
   const groups = new Map();
-  for (const row of records) {
-    if (row.program !== program || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
-    const key = isoWeek(row.date);
+  for (const row of rows) {
+    const key = keyForRow(row);
+    if (!key) continue;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
-  return [...groups].sort(([a],[b]) => a.localeCompare(b)).map(([key, rows]) => {
-    const volume = unit => completeSum(rows.map(row => {
+  return [...groups].sort(([a],[b]) => a.localeCompare(b));
+}
+
+export function recipeDays(records, program) {
+  const rows = records.filter(row => row.program === program && /^\d{4}-\d{2}-\d{2}$/.test(row.date));
+  return groupRows(rows,row => row.date).map(([date, daily]) => {
+    const volume = unit => completeSum(daily.map(row => {
       const formulas = row.chemicalForecast ?? [];
       if (!formulas.length || formulas.some(x => !['kg','L'].includes(x.unit))) return null;
       const included = formulas.filter(formula => formula.unit === unit);
       return included.length ? completeSum(included.map(x => number(x.quantity))) : 0;
     }));
-    const dates = rows.map(row => row.date).sort();
     return {
-      key, period:dateLabel(dates[0])+(dates.length > 1 ? ' a '+dateLabel(dates.at(-1)) : ''),
-      source:'Apontamentos de produção por receita', liters:volume('L'), kg:volume('kg'),
-      cost:completeSum(rows.map(row => number(row.costChemical))),
-      weight:completeSum(rows.map(row => number(row.weight))), products:[]
+      key:date, period:dateLabel(date), source:'Apontamentos de produção por receita',
+      liters:volume('L'), kg:volume('kg'), cost:completeSum(daily.map(row => number(row.costChemical))),
+      weight:completeSum(daily.map(row => number(row.weight))), products:[]
     };
+  });
+}
+
+export function recipeWeeks(records, program) {
+  return groupRows(recipeDays(records,program),row => isoWeek(row.key)).map(([key, days]) => {
+    const first = days[0].key;
+    const start = addDays(first,1 - (asDate(first).getUTCDay() || 7));
+    const end = addDays(start,6);
+    return {
+      key,start,end,period:dateLabel(start)+' a '+dateLabel(end),
+      source:'Apontamentos de produção por receita', products:[],
+      ...Object.fromEntries(['liters','kg','cost','weight'].map(field => [field,completeSum(days.map(row => row[field]))]))
+    };
+  });
+}
+
+export function monthRows(weeks) {
+  return groupRows(weeks,row => row.end?.slice(0,7)).map(([key, rows]) => ({
+    key, period:labelOf(key), weeks:rows, ...summary(rows)
+  }));
+}
+
+export function dayRows(week, recorded) {
+  if (!week) return [];
+  const byDate = new Map(recorded.map(row => [row.key,row]));
+  return datesInWeek(week).map(date => byDate.get(date) ?? {
+    key:date, period:dateLabel(date), source:'Sem lançamento diário', products:[]
   });
 }
 
@@ -133,26 +184,37 @@ const latest = (items, kind) => [...new Map(items.filter(item => item.kind === k
 const card = (name, value, detail) => `<article class="gao-kpi"><small>${name}</small><strong>${value}</strong><span>${detail}</span></article>`;
 const metricNames = {liters:'Consumo (L)',kg:'Consumo (kg)',cost:'Custo (R$)'};
 
-function chart(rows, active, metric) {
-  if (!rows.length) return '<p class="gao-muted">Sem lançamentos semanais neste recorte.</p>';
+function chart(rows, active, metric, view) {
+  if (!rows.length) return '<p class="gao-muted">Sem lançamentos neste recorte.</p>';
   const formatter = metric === 'cost' ? brl : qty;
   const unit = metric === 'cost' ? '' : metric === 'kg' ? ' kg' : ' L';
   const max = Math.max(1, ...rows.map(row => row[metric] ?? 0));
-  return `<div class="cw-scroll"><div class="cw-chart" aria-label="${metricNames[metric]}" style="--weeks:${rows.length}">${rows.map(row => {
+  const height = value => value == null ? 0 : Math.max(0,100*value/max);
+  const links = rows.slice(1).map((row,index) => {
+    const previous = rows[index][metric];
+    const current = row[metric];
+    if (previous == null || current == null) return '';
+    return `<line x1="${index+.5}" y1="${100-height(previous)}" x2="${index+1.5}" y2="${100-height(current)}" vector-effect="non-scaling-stroke"/>`;
+  }).join('');
+  return `<div class="cw-scroll"><div class="cw-chart" aria-label="${metricNames[metric]} por ${groupLabels[view].toLowerCase()}" style="--weeks:${rows.length}">
+  ${links ? `<svg class="cw-line" viewBox="0 0 ${rows.length} 100" preserveAspectRatio="none" aria-hidden="true">${links}</svg>` : ''}
+  ${rows.map(row => {
     const value = row[metric];
-    const label = weekLabel(row.key);
-    const description = label+' · '+row.period+' · '+(value == null ? 'Sem valor registrado' : print(formatter,value,unit));
-    return `<button type="button" data-week="${row.key}" aria-pressed="${row.key === active}" aria-label="${esc(description)}" title="${esc(description)}">
+    const label = labelOf(row.key);
+    const days = view === 'week' ? datesInWeek(row).length : 0;
+    const daysLabel = days ? days+' dias' : '';
+    const description = [label,row.period,daysLabel].filter(Boolean).join(' · ')+' · '+(value == null ? 'Sem valor registrado' : print(formatter,value,unit));
+    return `<button type="button" data-period="${row.key}" aria-pressed="${row.key === active}" aria-label="${esc(description)}" title="${esc(description)}">
       <span class="cw-value">${print(formatter,value)}</span>
-      <span class="cw-track"><span class="cw-bar" style="--height:${value == null ? 0 : Math.max(1,100*value/max)}%"></span></span>
-      <span>${label}</span></button>`;
+      <span class="cw-track"><span class="cw-bar" style="--height:${height(value)}%"></span></span>
+      <span>${label}${daysLabel ? `<small>${daysLabel}</small>` : ''}</span></button>`;
   }).join('')}</div></div>`;
 }
 
 function details(row) {
   const show = (x, unit) => print(qty,x,unit);
-  return `<div class="cw-detail"><h3>${weekLabel(row.key)} · ${esc(row.period)}</h3>
-    <p class="gao-muted">${esc(row.source)}${row.pendingWeight == null ? '' : ' · CRM lançado como '+show(row.pendingWeight,' kg')+'. Unidade a conferir.'}</p>
+  return `<div class="cw-detail"><h3>${labelOf(row.key)} · ${esc(row.period)}</h3>
+    <p class="gao-muted">${esc(row.source)}${row.sourceTonnes == null ? '' : ' · CRM: '+new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(row.sourceTonnes)+' t × 1.000 = '+show(row.weight,' kg')+'. Conversão pela escala dos lançamentos.'}</p>
     ${row.products.length ? `<details><summary>Conferir consumo e custo por produto</summary>
     <div class="cw-scroll"><table class="gao-table"><thead><tr><th>Produto</th><th>Equipamento</th><th>Consumo</th><th>Custo</th></tr></thead>
     <tbody>${row.products.map(p => `<tr><td>${esc(p.label)}</td><td>${p.equipment}</td><td>${show(p.liters,' L')}</td><td>${print(brl,p.cost)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}</div>`;
@@ -160,7 +222,7 @@ function details(row) {
 
 async function mount(host) {
   host.dataset.mounted = 'true';
-  const state = {weeks:[], units:[], items:[], unit:'', recipe:'', week:'', metric:'liters', range:'12'};
+  const state = {weeks:[], units:[], items:[], unit:'', recipe:'', view:'month', month:'', week:'', day:'', metric:'liters', range:'12'};
   let loadMessage = '';
   let recipeMessage = 'Carregando receitas…';
 
@@ -170,32 +232,47 @@ async function mount(host) {
     const canFinance = financial(state.units.find(unit => unit.id === state.unit));
     const prices = latest(state.items,'price').map(row => ({...row.payload, updatedAt:row.changedAt}));
     const nominal = row => canFinance ? costs(row.payload,prices,dateToday()) : null;
-    const all = selected ? recipeWeeks(latest(state.items,'production').map(row => row.payload),selected.item) : state.weeks;
-    const rows = state.range === '12' ? all.slice(-12) : all;
-    const active = rows.find(row => row.key === state.week);
-    const scope = active ? [active] : rows;
+    const production = selected ? latest(state.items,'production').map(row => row.payload) : [];
+    const all = selected ? recipeWeeks(production,selected.item) : state.weeks;
+    const months = monthRows(all);
+    const month = months.find(row => row.key === state.month);
+    const weekPool = month?.weeks ?? all;
+    const weeks = state.range === '12' && !month ? weekPool.slice(-12) : weekPool;
+    const currentWeek = weeks.find(row => row.key === state.week);
+    const dayWeek = currentWeek ?? weeks.at(-1);
+    const rows = state.view === 'month' ? (state.range === '12' ? months.slice(-12) : months)
+      : state.view === 'week' ? weeks : dayRows(dayWeek,selected ? recipeDays(production,selected.item) : []);
+    const active = state.view === 'week' ? currentWeek : state.view === 'day' ? rows.find(row => row.key === state.day) : null;
+    const scope = state.view === 'month' ? rows.flatMap(row => row.weeks) : active ? [active] : rows;
     const total = summary(scope);
     const nominalCost = selected && nominal(selected);
-    const coverage = count => count < scope.length ? ` · ${count} de ${scope.length} semanas` : '';
+    const coverage = count => count < scope.length ? ` · ${count} de ${scope.length} ${state.view === 'day' ? 'dias' : 'semanas'}` : '';
     const cards = [
       card('Consumo '+(selected ? 'previsto' : 'registrado'),print(qty,total.liters,' L'),(selected ? 'Saneantes sólidos '+print(qty,total.kg,' kg') : 'Volume dos lançamentos')+coverage(total.volumeWeeks)),
       card(selected ? 'Custo químico previsto' : 'Custo químico registrado',print(brl,total.cost),(selected ? 'Dosagem × produção apontada' : 'Valor dos lançamentos com preço')+coverage(total.costWeeks)),
-      card(selected ? 'Produção da receita' : 'Produção CRM validada para o cálculo',print(qty,total.weight,' kg'),(selected ? 'Peso apontado no programa' : 'Peso informado no CRM')+coverage(total.weightWeeks)),
-      card(selected ? 'Custo previsto por kg' : 'Custo químico por kg',print(rate,total.rate,'/kg'),'Custo ÷ peso das mesmas semanas'+coverage(total.rateWeeks)),
+      card(selected ? 'Produção da receita' : 'Produção CRM',print(qty,total.weight,' kg'),(selected ? 'Peso apontado no programa' : 'Peso informado no CRM')+coverage(total.weightWeeks)),
+      card(selected ? 'Custo previsto por kg' : 'Custo químico por kg',print(rate,total.rate,'/kg'),'Custo ÷ peso dos mesmos períodos'+coverage(total.rateWeeks)),
       ...(selected ? [card('Custo padrão da receita',print(rate,nominalCost?.perKg,'/kg'),nominalCost?.perLoad == null ? 'Dosagens e preços vigentes' : print(brl,nominalCost.perLoad,'/carga'))] : [])
     ];
-    host.innerHTML = `<h2>Consumo e custo de químicos por semana</h2>
-      <div class="cw-controls"><label>Período <select data-range><option value="12">Últimas 12 semanas registradas</option><option value="all" ${state.range === 'all' ? 'selected' : ''}>Todo o histórico disponível</option></select></label>
+    host.innerHTML = `<h2>Consumo e custo de químicos</h2>
+      <div class="cw-controls">
+      <label>Agrupar por <select data-view>${Object.entries(groupLabels).map(([key,label]) => `<option value="${key}" ${state.view === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      ${state.view !== 'day' && !month ? `<label>Período <select data-range><option value="12">Últimos 12 ${state.view === 'month' ? 'meses' : 'períodos semanais'} registrados</option><option value="all" ${state.range === 'all' ? 'selected' : ''}>Todo o histórico disponível</option></select></label>` : ''}
+      ${state.view === 'day' && weeks.length ? `<label>Semana <select data-day-week>${weeks.map(row => `<option value="${row.key}" ${row === dayWeek ? 'selected' : ''}>${weekLabel(row.key)} · ${datesInWeek(row).length} dias</option>`).join('')}</select></label>` : ''}
       <label>Exibir <select data-metric>${Object.entries(metricNames).filter(([key]) => key !== 'kg' || selected).map(([key,label]) => `<option value="${key}" ${state.metric === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-      ${active ? '<button type="button" data-back="weeks">Voltar a todas as semanas</button>' : ''}
+      ${state.view === 'day' ? '<button type="button" data-back="week">Voltar às semanas</button>' : ''}
+      ${state.view === 'week' && month ? '<button type="button" data-back="month">Voltar aos meses</button>' : ''}
+      ${state.view === 'week' && active ? '<button type="button" data-back="clear">Limpar semana selecionada</button><button type="button" data-back="day">Ver dias da semana</button>' : ''}
       ${selected ? '<button type="button" data-recipe="">Voltar ao geral</button>' : ''}</div>
-      <h3 aria-live="polite">${selected ? esc(selected.payload.program+' · '+selected.payload.name) : 'Consumo geral'}${active ? ' · '+weekLabel(active.key) : ''}</h3>
+      <h3 aria-live="polite">${selected ? esc(selected.payload.program+' · '+selected.payload.name) : 'Consumo geral'}${month ? ' · '+labelOf(month.key) : ''}${state.view === 'day' && dayWeek ? ' · '+weekLabel(dayWeek.key) : ''}${active ? ' · '+labelOf(active.key) : ''}</h3>
       ${loadMessage && !selected ? `<p role="status">${loadMessage}</p>` : ''}
       <section class="gao-kpis cw-kpis" aria-label="Indicadores do recorte selecionado">${cards.join('')}</section>
-      ${selected
-        ? '<p class="gao-muted">O gráfico da receita usa o consumo e o custo químico previstos para a produção apontada. O custo padrão usa a ficha técnica e o preço vigente.</p>'
-        : `<p class="gao-muted">Selecione uma semana para atualizar os cards. ${scope.some(row => row.pendingWeight != null) ? 'Pesos do CRM com unidade em conferência ficam fora do cálculo de custo/kg.' : ''}</p>`}
-      ${chart(rows,state.week,state.metric)}
+      <p class="gao-muted">${state.view === 'month' ? 'Cada lançamento semanal entra no mês em que a semana termina. Selecione um mês para abrir suas semanas.' : ''}
+      ${state.view === 'week' ? 'Selecione uma semana para atualizar os cards e abrir os dias.' : ''}
+      ${state.view === 'day' && !selected && dayWeek ? 'O consumo e o custo geral têm lançamento semanal. Os dias sem medição aparecem em branco.' : ''}
+      ${selected ? 'Consumo e custo químico previstos a partir da produção apontada por receita.' : ''}
+      ${scope.some(row => row.sourceTonnes != null) ? 'O CRM das semanas 44 a 48 de 2026 usa a conversão de toneladas para kg no cálculo.' : ''}</p>
+      ${chart(rows,active?.key,state.metric,state.view)}
       ${active ? details(active) : ''}
       <div class="cw-recipes"><h3>Custo por receita de lavagem</h3>
       ${state.units.length > 1 ? `<label>Unidade <select data-unit>${state.units.map(unit => `<option value="${esc(unit.id)}" ${unit.id === state.unit ? 'selected' : ''}>${esc(unit.name)}</option>`).join('')}</select></label>` : ''}
@@ -213,7 +290,9 @@ async function mount(host) {
     const current = state.unit;
     state.items = [];
     state.recipe = '';
+    state.month = '';
     state.week = '';
+    state.day = '';
     state.metric = 'liters';
     recipeMessage = 'Carregando receitas…';
     render();
@@ -234,19 +313,36 @@ async function mount(host) {
     if (!control) return;
     if ('recipe' in control.dataset) {
       state.recipe = control.dataset.recipe;
+      state.month = '';
       state.week = '';
+      state.day = '';
       state.metric = 'liters';
       render();
       host.querySelector('h3').setAttribute('tabindex','-1');
       host.querySelector('h3').focus();
-    } else if (control.dataset.back || control.dataset.week) {
+    } else if (control.dataset.back || control.dataset.period) {
+      const previousView = state.view;
       const position = host.querySelector('.cw-scroll')?.scrollLeft ?? 0;
-      state.week = control.dataset.week ?? '';
+      const key = control.dataset.period;
+      const back = control.dataset.back;
+      if (key && state.view === 'month') {
+        Object.assign(state,{view:'week',month:key,week:'',day:''});
+      } else if (key) {
+        state[state.view] = key;
+      } else if (back === 'clear') {
+        state.week = '';
+      } else {
+        state.view = back;
+        state.day = '';
+        if (back === 'month') Object.assign(state,{month:'',week:''});
+      }
       render();
-      const scroll = host.querySelector('.cw-scroll');
-      if (scroll) scroll.scrollLeft = position;
-      const next = state.week ? host.querySelector(`[data-week="${state.week}"]`) : host.querySelector('[data-metric]');
-      next?.focus({preventScroll:true});
+      if (previousView === state.view) {
+        const scroll = host.querySelector('.cw-scroll');
+        if (scroll) scroll.scrollLeft = position;
+      }
+      (key && previousView === state.view ? host.querySelector(`[data-period="${key}"]`) :
+        host.querySelector('[data-view]'))?.focus({preventScroll:true});
     }
   });
 
@@ -255,13 +351,16 @@ async function mount(host) {
     if ('unit' in target.dataset) {
       state.unit = target.value;
       void loadUnit();
-    } else if ('range' in target.dataset || 'metric' in target.dataset) {
-      const filter = 'range' in target.dataset ? 'range' : 'metric';
-      state[filter] = target.value;
-      if (filter === 'range') state.week = '';
-      render();
-      host.querySelector(`[data-${filter}]`)?.focus({preventScroll:true});
+      return;
     }
+    const field = Object.keys(target.dataset)[0];
+    if (field === 'dayWeek') Object.assign(state,{week:target.value,day:''});
+    else if (field === 'view' || field === 'range' || field === 'metric') {
+      state[field] = target.value;
+      if (field === 'view' || field === 'range') Object.assign(state,{month:'',week:'',day:''});
+    } else return;
+    render();
+    host.querySelector(field === 'dayWeek' ? '[data-day-week]' : `[data-${field}]`)?.focus({preventScroll:true});
   });
 
   loadMessage = 'Carregando lançamentos semanais…';

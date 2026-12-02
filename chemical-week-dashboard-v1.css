@@ -35,19 +35,20 @@
 #chemical-week-dashboard .cw-chart {
   display: grid;
   grid-template-columns: repeat(var(--weeks), minmax(78px, 1fr));
-  gap: .22rem;
-  padding: .4rem;
+  position: relative;
+  min-width: calc(var(--weeks) * 78px);
   margin-bottom: .5rem;
 }
 #chemical-week-dashboard .cw-chart button {
   display: grid;
-  grid-template-rows: minmax(2.3em,auto) 8rem auto;
+  grid-template-rows: 1.725rem 8rem auto;
   align-items: end;
   text-align: center;
   gap: .35rem;
   padding: .38rem .16rem;
   border-color: transparent;
   font-size: .75rem;
+  margin-inline: .12rem;
 }
 #chemical-week-dashboard button[aria-pressed="true"] {
   background: #3188c928;
@@ -75,3 +76,19 @@
 #chemical-week-dashboard summary { cursor: pointer; }
 #chemical-week-dashboard td { white-space: nowrap; }
 #chemical-week-dashboard th button { text-align: left; min-height: 44px; }
+
+#chemical-week-dashboard .cw-chart small {
+  display: block;
+  margin-top: .2rem;
+  color: inherit;
+}
+#chemical-week-dashboard .cw-line {
+  position: absolute;
+  z-index: 1;
+  inset: calc(1px + .38rem + 1.725rem + .35rem) 0 auto;
+  width: 100%;
+  height: calc(8rem - 1px);
+  stroke: #eaa94c;
+  stroke-width: 2;
+  pointer-events: none;
+}
