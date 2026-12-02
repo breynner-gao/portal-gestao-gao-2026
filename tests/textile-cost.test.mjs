@@ -113,3 +113,21 @@ test('faturamento previsto de peça pronta agenda vencimentos sem registrar rece
  assert.equal(model.payments[0].invoiceDate,null);
  assert.match(renderTextileCosts(model,{canManage:true}),/Faturamento previsto/);
 });
+
+test('cartão do mês soma planilha e provisões manuais, sem mudar os pagamentos',async()=>{
+ const {renderProvisionDetails}=await import('../textile-cost-view-v1.mjs');
+ const month='2027-03';
+ const m={...buildTextileCosts({}, {...options,month}),
+  supplierProvisions:[{month:'2027-03-01',supplier_label:'Têxtil',amount_cents:2000000}],
+  manualProvisions:[{month:'2027-03-01',supplier_label:'Oficina & Cia',description:'Reposição',amount_cents:50100},
+   {month:'2027-04-01',supplier_label:'Outro mês',amount_cents:20000}]};
+ const html=renderTextileCosts(m,{canManage:true});
+ assert.match(html,/data-spend-drill="provision" data-spend-drill-month="2027-03">R\$\s20\.501,00/);
+ assert.match(html,/data-spend-drill="cash" data-spend-drill-month="2027-03">R\$\s0,00/);
+ assert.match(html,/data-spend-new-provision="2027-03"/);
+ const detail=renderProvisionDetails(m,true);
+ assert.match(detail,/Oficina &amp; Cia/);
+ assert.match(detail,/Reposição/);
+ assert.doesNotMatch(detail,/Outro mês/);
+ assert.doesNotMatch(renderTextileCosts(m),/data-spend-new-provision=/);
+});

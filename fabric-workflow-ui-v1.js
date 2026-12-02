@@ -1,5 +1,5 @@
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=5';
-import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=8';
+import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=9';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
 import { purchaseReportStatuses, renderPurchaseReport, formatPurchasePaymentDays } from '/fabric-purchase-report-v1.mjs?v=6';
 import { openReport as openPurchaseReportWindow } from '/relave-report-export-v1.mjs?v=1';
@@ -71,7 +71,14 @@ style.textContent+=`
 const headers=()=>({apikey:KEY,Authorization:'Bearer '+state.session.access_token,'Content-Type':'application/json',Prefer:'return=representation'});
 async function api(path,opts={}){const r=await fetch(SB+path,{...opts,headers:{...headers(),...(opts.headers||{})}});const t=await r.text();let d;try{d=t?JSON.parse(t):null}catch{d=t}if(!r.ok)throw Error(d?.message||d?.details||d?.hint||String(d||'Falha no Supabase'));return d}
 async function rpc(name,args){return api('/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(args)})}
-const costDashboard=createTextileCostDashboard({state,render});
+const costDashboard=createTextileCostDashboard({state,render,saveProvision:async provision=>{
+ const payload={...provision,organization_id:state.org};
+ await api('/rest/v1/fabric_manual_provisions?on_conflict=id',{method:'POST',
+  headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(payload)});
+ const [saved]=await api('/rest/v1/fabric_manual_provisions?select=*&organization_id=eq.'+state.org+'&id=eq.'+provision.id);
+ if(!saved||['month','supplier_label','description','amount_cents'].some(key=>String(saved[key])!==String(payload[key])))throw Error('Não foi possível conferir o lançamento salvo.');
+ state.manualProvisions=[...(state.manualProvisions||[]).filter(row=>row.id!==saved.id),saved];
+}});
 const workbookImport=createFabricWorkbookImport({rpc,getOrganization:()=>state.org});
 const factionDesk=createFactionDesk({rpc,getOrganization:()=>state.org,getItems:()=>state.items.flatMap(item=>{const order=state.orders.find(o=>o.id===item.order_id);return order&&!['CANCELADA','CONCLUIDA'].includes(order.status)?[{...item,number:order.order_number}]:[]})});
 async function init(){
@@ -119,6 +126,10 @@ async function reload(){
    state.supplierProvisions=await loadTable('fabric_supplier_monthly_provisions','month.desc,supplier_label',false);
    state.supplierProvisionsError=false;
   }catch{state.supplierProvisions=[];state.supplierProvisionsError=true;}
+  try{
+   state.manualProvisions=await loadTable('fabric_manual_provisions','month');
+   state.manualProvisionsError=false;
+  }catch{state.manualProvisions=[];state.manualProvisionsError=true;}
  }
  try{
   state.budgets=await api('/rest/v1/fabric_monthly_budgets?select=month,ceiling_brl&organization_id=eq.'+state.org+'&order=month.desc');

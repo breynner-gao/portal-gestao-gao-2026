@@ -85,3 +85,17 @@
 .fw-spend-dialog-body .fw-spend-tools {
  margin-top:16px;
 }
+
+.fw-spend-calendar-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-block:1rem}
+.fw-spend .fw-spend-calendar-heading h4{margin:0}
+.fw-spend-calendar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin-block:1rem}
+.fw-spend-month-card{padding:14px;border:1px solid #cbdce6;border-radius:12px;background:#f8fbfd}
+.fw-spend-month-card h5{margin:0 0 6px;color:#173c57;font-size:16px}
+.fw-spend-month-card dl{margin:0}
+.fw-spend-month-card dl div{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:8px 0;border-top:1px solid #dce8ef}
+.fw-spend-month-card dt{font-size:.875rem}
+.fw-spend-month-card dd{margin:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fw-spend-provision-form{display:grid;gap:12px;max-width:420px}
+.fw-spend-provision-form label{display:grid;gap:5px}
+.fw-spend-provision-form input{width:100%;border:1px solid #97b5c8;border-radius:6px;padding:8px}
+.fw-spend button[data-spend-new-provision]{background:#145982;color:white;border:1px solid #145982;border-radius:7px;padding:8px 12px}

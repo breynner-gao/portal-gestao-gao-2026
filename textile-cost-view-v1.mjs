@@ -90,30 +90,61 @@ function paymentSettings(model,canManage,failed){
   }).join('')+(groups.size?'':'<p>Sem lançamentos para ajustar neste recorte.</p>')+'</details>';
 }
 
+const provisionsForMonth=(model,month)=>[
+ ...(model.supplierProvisions||[]).filter(row=>row.month.slice(0,7)===month),
+ ...(model.manualProvisions||[]).filter(row=>row.month.slice(0,7)===month)
+];
+const sumProvisions=rows=>rows.reduce((total,row)=>total+Number(row.amount_cents),0);
+const newProvisionButton=month=>'<button type="button" data-spend-new-provision="'+esc(month)+'">+ Nova provisão</button>';
+const provisionHeader=title=>'<header class="fw-spend-dialog-head"><h4 id="fw-spend-dialog-title">'+esc(title)+'</h4><form method="dialog"><button type="submit" autofocus>Fechar</button></form></header>';
+
+export function renderProvisionDetails(model,canManage){
+ const rows=provisionsForMonth(model,model.month);
+ return provisionHeader('Provisão por fornecedor · '+monthLabel(model.month))+
+  '<div class="fw-spend-dialog-body">'+
+  (model.supplierProvisionsError||model.manualProvisionsError?'<p role="alert">O total pode estar incompleto. Atualize os dados.</p>':'')+
+  (rows.length?'<div class="fw-table-scroll"><table><thead><tr><th>Fornecedor</th><th>Descrição</th><th>Valor</th></tr></thead><tbody>'+
+   rows.map(row=>'<tr><th scope="row">'+esc(row.supplier_label)+'</th><td>'+esc(row.description||'Planilha de planejamento')+'</td><td>'+money(Number(row.amount_cents))+'</td></tr>').join('')+
+   '</tbody><tfoot><tr><th colspan="2">Total do mês</th><td><b>'+money(sumProvisions(rows))+'</b></td></tr></tfoot></table></div>':
+   '<p>Sem provisões para este mês.</p>')+
+  (canManage&&!model.manualProvisionsError?'<div class="fw-spend-tools">'+newProvisionButton(model.month)+'</div>':'')+'</div>';
+}
+
+export function renderProvisionForm(month){
+ return provisionHeader('Nova provisão')+
+  '<div class="fw-spend-dialog-body"><form class="fw-spend-provision-form" data-spend-provision-form>'+
+  '<label>Mês de referência<input type="month" name="month" value="'+esc(month)+'" min="2000-01" max="2099-12" required></label>'+
+  '<label>Fornecedor<input name="supplier" maxlength="240" required></label>'+
+  '<label>Descrição<input name="description" maxlength="500" required></label>'+
+  '<label>Valor (R$)<input type="number" name="amount" min="0.01" max="99999999.99" step="0.01" required></label>'+
+  '<p data-spend-provision-feedback role="alert" hidden></p><button type="submit">Salvar provisão</button></form></div>';
+}
+
 function financialView(model,{canManage,paymentError,report}){
  const cash=spendingDetails(model,'cash').rows,paid=spendingDetails(model,'paid').rows;
- const budget=new Map();
- for(const row of model.supplierProvisions||[]){
-  const month=row.month.slice(0,7);
-  budget.set(month,(budget.get(month)||0)+Number(row.amount_cents));
- }
  const months=Array.from({length:7},(_,i)=>shiftMonth(model.month,i));
- const rows=months.map(month=>{
+ const cards=months.map(month=>{
+  const provision=provisionsForMonth(model,month);
   const due=model.payments.filter(row=>row.month===month),settled=model.paid.filter(row=>row.month===month);
-  return '<tr><th scope="row">'+monthLabel(month)+'</th><td>'+(budget.has(month)?money(budget.get(month)):'—')+'</td>'+
-   '<td><b>'+drillLink('cash',money(sum(due)),'',month)+'</b></td><td>'+drillLink('paid',money(sum(settled)),'',month)+'</td></tr>';
+  return '<article class="fw-spend-month-card"><h5>'+monthLabel(month)+'</h5><dl>'+
+   '<div><dt>Provisionado</dt><dd>'+drillLink('provision',provision.length?money(sumProvisions(provision)):'—','',month)+'</dd></div>'+
+   '<div><dt>Pagamento previsto</dt><dd>'+drillLink('cash',money(sum(due)),'',month)+'</dd></div>'+
+   '<div><dt>Pagamento registrado</dt><dd>'+drillLink('paid',money(sum(settled)),'',month)+'</dd></div>'+
+   '</dl></article>';
  }).join('');
  const categoryRows=months.map(month=>{
   const due=model.payments.filter(row=>row.month===month);
   return '<tr><th scope="row">'+monthLabel(month)+'</th>'+
    costCategories.map(([key])=>'<td>'+drillLink('cash',money(sum(due.filter(row=>row.category===key))),key,month)+'</td>').join('')+'</tr>';
  }).join('');
- return '<section><h4>Calendário de pagamentos</h4><div class="fw-spend-kpis">'+
+ return '<section><div class="fw-spend-calendar-heading"><h4>Calendário mensal de pagamentos</h4>'+
+  (canManage&&!report&&!model.manualProvisionsError?newProvisionButton(model.month):'')+'</div><div class="fw-spend-kpis">'+
   metricCard('cash','Pagamentos previstos no mês',money(sum(cash)),'Parcelas pelo mês de vencimento','fw-spend-amber')+
   metricCard('paid','Pagamentos registrados no mês',money(sum(paid)),'Pela data efetiva da baixa')+
   metricCard('unscheduled','Sem vencimento calculado',money(sum(model.unscheduled)),'Total em aberto em todos os meses','fw-spend-amber')+'</div>'+
-  '<p class="fw-spend-help">A provisão é o valor da planilha. O previsto vem das parcelas das ordens e NFs. O pago vem das baixas registradas.</p>'+
-  '<div class="fw-table-scroll"><table><thead><tr><th>Mês</th><th>Provisão da planilha</th><th>Pagamento previsto</th><th>Pagamento registrado</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+  '<p class="fw-spend-help">Clique no valor provisionado para ver os fornecedores e os lançamentos do mês.</p>'+
+  (model.manualProvisionsError?'<p role="alert">Falha ao carregar lançamentos manuais. Os totais provisionados podem estar incompletos.</p>':'')+
+  '<div class="fw-spend-calendar">'+cards+'</div>'+
   '<details data-fw-detail-key="spend-payment-categories"><summary>Pagamentos previstos por categoria</summary>'+
   '<div class="fw-table-scroll"><table><thead><tr><th>Mês</th>'+costCategories.map(([,label])=>'<th>'+label+'</th>').join('')+
   '</tr></thead><tbody>'+categoryRows+'</tbody></table></div></details>'+
@@ -149,7 +180,7 @@ export function renderSupplierProvisions(entries=[],failed=false){
   return '<tr><th scope="row">'+esc(supplier)+'</th>'+months.map(month=>'<td>'+
    (values.has(month)?money(values.get(month)):'—')+'</td>').join('')+'<td>'+money(total)+'</td></tr>';
  }).join('');
- return '<details data-fw-detail-key="spend-supplier-provisions"><summary>'+heading+'</summary><p class="fw-spend-help">Valores da planilha que compõem a coluna Provisão da planilha no calendário.</p>'+
+ return '<details data-fw-detail-key="spend-supplier-provisions"><summary>'+heading+'</summary><p class="fw-spend-help">Valores importados da planilha por fornecedor.</p>'+
   '<div class="fw-table-scroll"><table><thead><tr><th scope="col">Fornecedor</th>'+months.map(month=>'<th scope="col">'+monthLabel(month)+'</th>').join('')+
   '<th scope="col">Total</th></tr></thead><tbody>'+body+'</tbody><tfoot><tr><th scope="row">Total por mês</th>'+
   months.map(month=>'<td>'+money(totals.get(month))+'</td>').join('')+'<td>'+money(grandTotal)+'</td></tr></tfoot></table></div></details>';
@@ -172,4 +203,4 @@ export function renderTextileCosts(model,{category='',loaded=true,canManage=fals
   '<p class="fw-spend-help">Pedidos e OS entram pela emissão. O recebimento entra na data em que foi registrado. As entregas pendentes entram pelo mês previsto.</p>'+
   '<div class="fw-spend-kpis">'+orderSummary(model)+card('actual','Recebimentos e serviços',model.totals.actual,'Recebimentos e serviços registrados')+card('planned','Entregas pendentes',model.totals.planned,'Saldo das ordens com previsão no mês','fw-spend-amber')+card('total','Total operacional do mês',model.totals.actual+model.totals.planned,'Realizado + provisões pendentes')+card('future','Entregas nos próximos 6 meses',model.totals.future,'Provisões com data após o mês selecionado','fw-spend-amber')+'</div><div class="fw-spend-categories">'+categories+'</div>'+'<h4>Gráfico de recebimentos e entregas</h4><div class="fw-spend-legend">'+costCategories.map(([,l,c])=>'<span><i style="background:'+c+'"></i>'+l+'</span>').join('')+'<span><i class="fw-spend-line"></i>Entregas previstas</span></div>'+costChart(model)+'<p class="fw-spend-help">Barras por mês de recebimento ou serviço. Linha pontilhada pelo mês previsto de entrega.</p><h4>Recebimentos e entregas por mês</h4><p class="fw-spend-help">As quatro categorias mostram os valores realizados. As provisões aparecem nas duas últimas colunas.</p>'+monthly+'<h4>Entregas previstas nos próximos 6 meses</h4><p class="fw-spend-help">Baseadas nos pedidos e nas OS em aberto, conforme as datas previstas. Novas compras ainda não lançadas não estão estimadas.</p>'+forecast+'<div class="fw-spend-pending">'+(model.undated.length?'<div><b>'+money(model.totals.undated)+' sem previsão definida</b><p>'+model.undated.length+' linhas aguardam a data de entrega do pedido ou do lote da facção.</p><details data-fw-detail-key="spend-undated"><summary>Ver valores sem mês definido</summary>'+costLedger(model.undated)+'</details></div>':'')+(model.overdue.length?'<div><b>'+money(model.totals.overdue)+' com previsão vencida</b><p>Atualize a previsão da ordem para programar o mês de realização.</p><details data-fw-detail-key="spend-overdue"><summary>Ver pendências vencidas</summary>'+costLedger(model.overdue)+'</details></div>':'')+'</div>'+composition+'<div class="fw-spend-tools"><label>Categoria<select data-spend-filter><option value="">Todas as categorias</option>'+costCategories.map(([k,l])=>'<option value="'+k+'" '+(category===k?'selected':'')+'>'+l+'</option>').join('')+'</select></label><button type="button" data-fw-tab="purchases">Abrir compras</button><button type="button" data-fw-tab="faction-desk">Abrir facção</button></div><details open data-fw-detail-key="spend-actual-'+model.month+'"><summary><b>Realizado · '+money(sum(shownActual))+'</b></summary>'+costLedger(shownActual)+'</details><details data-fw-detail-key="spend-planned-'+model.month+'"><summary><b>Provisões do mês · '+money(sum(shownPlanned))+'</b></summary>'+costLedger(shownPlanned)+'</details>'+(model.warnings.length?'<details data-fw-detail-key="spend-warnings"><summary>Conferências da base ('+model.warnings.length+')</summary><ul>'+model.warnings.map(w=>'<li>'+esc(({opening:'Saldo inicial sem NF excluído do gasto',orphan:'Recebimento sem ordem disponível',price:'Custo unitário ausente na OS',zero:'Custo de facção zerado na OS — conferir',amount:'Valor fora da faixa de cálculo'})[w.kind])+': '+esc(w.name)+'</li>').join('')+'</ul></details>':'')+'<details data-fw-detail-key="spend-basis"><summary>Base de cálculo dos indicadores</summary><p><b>Tecidos:</b> entradas com NF × custo efetivo do lote, no mês de recebimento. Pedido e recebimento não são somados duas vezes.</p><p><b>Facção e insumos:</b> valores informados nas entregas, no mês do registro. Provisão = peças ainda pendentes × custo unitário da OS.</p><p><b>Produtos prontos:</b> peças aceitas × preço do recebimento. Provisão = saldo ainda não recebido × preço do pedido.</p><p><b>Provisões:</b> usam as datas previstas dos itens de compra e dos lotes da facção. Pedidos cancelados e cotações não geram provisão. Sem data, o valor permanece destacado e não entra em um mês arbitrário.</p><p>Os gastos representam entradas e serviços registrados no Portal. As baixas ficam no calendário de pagamentos. O consumo do tecido na produção é acompanhado no custo por peça abaixo e não é somado novamente como compra.</p></details></details>'+dialog+'</section>';
 }
-export function renderTextileCostReport(model,{category='',logo=''}={}){const title='Custos do enxoval';return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><link rel="stylesheet" href="'+new URL('./textile-cost-v1.css?v=5',import.meta.url).href+'"><style>body{font:14px Segoe UI,Arial;color:#173c57;background:#edf4f8;margin:0}main{background:white;margin:20px auto;padding:30px;max-width:1200px}.fw-panel{border:0}header{padding:24px;border-radius:12px;background:#102f42;color:white}header img{max-width:150px;background:white;border-radius:8px}header h1{font-size:27px}.fw-table-scroll{overflow:visible}.fw-spend-kpis{grid-template-columns:repeat(4,1fr)}table{font-size:10px;width:100%;border-collapse:collapse}th,td{padding:8px;text-align:left;border-bottom:1px solid #dce6e9}th{background:#edf4f8}td small{display:block;font-size:9px}details{display:block}summary{font-weight:700}tr,figure{break-inside:avoid}.fw-spend-tools,.fw-spend-controls,.fw-spend-help button{display:none!important}.fw-spend table{min-width:0!important}.fw-spend-chart svg{min-width:0!important}.fw-spend-pending{display:block}@media print{.print{display:none}body{background:white}main{padding:0;margin:0}.fw-spend{padding:0}.fw-spend-category{print-color-adjust:exact}header{print-color-adjust:exact}.fw-spend-kpis{grid-template-columns:repeat(2,1fr)}@page{size:A4 landscape;margin:12mm}}</style></head><body><nav class="print"></nav><main><header>'+(logo?'<img src="'+esc(logo)+'" alt="GAO Lavanderia">':'')+'<p>GAO LAVANDERIA · ENXOVAL E TECIDOS</p><h1>'+title+'</h1><p>'+monthLabel(model.month)+(category?' · Detalhamento: '+esc(categoryLabel(category)):'')+' · Emitido em '+new Date().toLocaleString('pt-BR')+'</p></header>'+renderTextileCosts(model,{category,report:true}).replaceAll('<details data-fw-detail-key=', '<details open data-fw-detail-key=')+'</main></body></html>';}
+export function renderTextileCostReport(model,{category='',logo=''}={}){const title='Custos do enxoval';return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><link rel="stylesheet" href="'+new URL('./textile-cost-v1.css?v=6',import.meta.url).href+'"><style>body{font:14px Segoe UI,Arial;color:#173c57;background:#edf4f8;margin:0}main{background:white;margin:20px auto;padding:30px;max-width:1200px}.fw-panel{border:0}header{padding:24px;border-radius:12px;background:#102f42;color:white}header img{max-width:150px;background:white;border-radius:8px}header h1{font-size:27px}.fw-table-scroll{overflow:visible}.fw-spend-kpis{grid-template-columns:repeat(4,1fr)}table{font-size:10px;width:100%;border-collapse:collapse}th,td{padding:8px;text-align:left;border-bottom:1px solid #dce6e9}th{background:#edf4f8}td small{display:block;font-size:9px}details{display:block}summary{font-weight:700}tr,figure{break-inside:avoid}.fw-spend-tools,.fw-spend-controls,.fw-spend-help button{display:none!important}.fw-spend table{min-width:0!important}.fw-spend-chart svg{min-width:0!important}.fw-spend-pending{display:block}@media print{.print{display:none}body{background:white}main{padding:0;margin:0}.fw-spend{padding:0}.fw-spend-category{print-color-adjust:exact}header{print-color-adjust:exact}.fw-spend-kpis{grid-template-columns:repeat(2,1fr)}@page{size:A4 landscape;margin:12mm}}</style></head><body><nav class="print"></nav><main><header>'+(logo?'<img src="'+esc(logo)+'" alt="GAO Lavanderia">':'')+'<p>GAO LAVANDERIA · ENXOVAL E TECIDOS</p><h1>'+title+'</h1><p>'+monthLabel(model.month)+(category?' · Detalhamento: '+esc(categoryLabel(category)):'')+' · Emitido em '+new Date().toLocaleString('pt-BR')+'</p></header>'+renderTextileCosts(model,{category,report:true}).replaceAll('<details data-fw-detail-key=', '<details open data-fw-detail-key=')+'</main></body></html>';}
