@@ -1,5 +1,5 @@
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=5';
-import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=7';
+import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=8';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
 import { purchaseReportStatuses, renderPurchaseReport, formatPurchasePaymentDays } from '/fabric-purchase-report-v1.mjs?v=6';
 import { openReport as openPurchaseReportWindow } from '/relave-report-export-v1.mjs?v=1';
