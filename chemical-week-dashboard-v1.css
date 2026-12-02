@@ -1,0 +1,77 @@
+#chemical-week-dashboard .cw-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+  margin: 1rem 0;
+}
+#chemical-week-dashboard label {
+  display: inline-grid;
+  gap: .35rem;
+  font-size: .9rem;
+  font-weight: 600;
+}
+#chemical-week-dashboard button,
+#chemical-week-dashboard select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid #6c849d;
+  border-radius: .5rem;
+  padding: .55rem .75rem;
+}
+#chemical-week-dashboard button { cursor: pointer; }
+#chemical-week-dashboard button:focus-visible,
+#chemical-week-dashboard select:focus-visible {
+  outline: 2px solid #2c9ed8;
+  outline-offset: 2px;
+}
+#chemical-week-dashboard option { color: #082c47; background: #fff; }
+#chemical-week-dashboard .cw-kpis {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 190px), 1fr));
+  margin: 1rem 0;
+}
+#chemical-week-dashboard .cw-scroll { overflow-x: auto; }
+#chemical-week-dashboard .cw-chart {
+  display: grid;
+  grid-template-columns: repeat(var(--weeks), minmax(78px, 1fr));
+  gap: .22rem;
+  padding: .4rem;
+  margin-bottom: .5rem;
+}
+#chemical-week-dashboard .cw-chart button {
+  display: grid;
+  grid-template-rows: minmax(2.3em,auto) 8rem auto;
+  align-items: end;
+  text-align: center;
+  gap: .35rem;
+  padding: .38rem .16rem;
+  border-color: transparent;
+  font-size: .75rem;
+}
+#chemical-week-dashboard button[aria-pressed="true"] {
+  background: #3188c928;
+  border-color: #2c86be;
+}
+#chemical-week-dashboard .cw-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#chemical-week-dashboard .cw-track {
+  height: 100%;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  border-bottom: 1px solid #768ba1;
+}
+#chemical-week-dashboard .cw-bar {
+  height: var(--height);
+  width: min(48%, 38px);
+  background: #2c9ed8;
+  border-radius: .26rem .26rem 0 0;
+}
+#chemical-week-dashboard .cw-detail, #chemical-week-dashboard .cw-recipes {
+  border-top: 1px solid #768ba170;
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+#chemical-week-dashboard summary { cursor: pointer; }
+#chemical-week-dashboard td { white-space: nowrap; }
+#chemical-week-dashboard th button { text-align: left; min-height: 44px; }
