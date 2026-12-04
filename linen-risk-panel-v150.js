@@ -65,6 +65,72 @@ let state = {
 };
 
 let rfidRevision = 0;
+let decisionPreferences = null;
+let decisionPreferencesError = false;
+let decisionPreferencesLoad;
+let decisionPreferencesRevision = 0;
+
+async function refreshDecisionPreferences() {
+  if (decisionPreferencesLoad) return decisionPreferencesLoad;
+  const revision = decisionPreferencesRevision;
+  decisionPreferencesLoad = (async () => {
+    try {
+      const context = await cloudContext();
+      const references = new Set();
+      const pageSize = 500;
+      for (let offset = 0; ; offset += pageSize) {
+        const query = new URLSearchParams({
+          select: 'product_reference',
+          organization_id: 'eq.' + context.organizationId,
+          include_in_forecast: 'eq.false',
+          order: 'product_reference.asc',
+          limit: pageSize,
+          offset
+        });
+        const response = await fetch(SUPABASE_URL + '/rest/v1/fabric_faction_forecast_preferences?' + query, {
+          headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + context.token },
+          cache: 'no-store',
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw Error('Matriz de produtos indisponível.');
+        const page = await response.json();
+        for (const row of page) references.add(row.product_reference);
+        if (page.length < pageSize) break;
+      }
+      if (revision !== decisionPreferencesRevision) return;
+      decisionPreferences = { organizationId: context.organizationId, references };
+      decisionPreferencesError = false;
+    } catch {
+      if (revision === decisionPreferencesRevision) decisionPreferencesError = true;
+    }
+  })();
+  try {
+    await decisionPreferencesLoad;
+  } finally {
+    decisionPreferencesLoad = undefined;
+  }
+}
+
+window.addEventListener('gao-fabric-forecast-setting-saved', event => {
+  const { organizationId, reference, include } = event.detail;
+  decisionPreferencesRevision++;
+  if (!decisionPreferences || decisionPreferences.organizationId !== organizationId) {
+    if (route()) void Promise.resolve(decisionPreferencesLoad).then(() => refreshDecisionPreferences()).then(render);
+    return;
+  }
+  if (include) decisionPreferences.references.delete(reference);
+  else decisionPreferences.references.add(reference);
+  if (route()) render();
+});
+
+window.addEventListener('focus', () => {
+  if (route() && state.loaded && state.dimensionView === 'map') void refreshDecisionPreferences().then(render);
+});
+
+function decisionRows() {
+  if (!decisionPreferences) return [];
+  return state.rows.filter(row => !decisionPreferences.references.has(String(row.produtoId || row.produtoNome || '').trim()));
+}
 
 function readHistory() { try { const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); const seen = new Set(); return raw.filter(item => { const key = `${item.asOf}|${item.label}|${item.estoque}|${item.pedidoReal}|${item.faccao}`; if (seen.has(key)) return false; seen.add(key); return true; }); } catch { return []; } }
 function readCurrent() { try { return JSON.parse(localStorage.getItem(CURRENT_KEY) || 'null'); } catch { return null; } }
@@ -394,8 +460,8 @@ function classRows() {
   return summarizeDimensioning(state.rows).classRows.slice(0, 6);
 }
 
-function categoryOptions() {
-  return [...new Set(state.rows.map(row => row.categoriaOficial).filter(Boolean))]
+function categoryOptions(rows = state.rows) {
+  return [...new Set(rows.map(row => row.categoriaOficial).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
@@ -562,10 +628,10 @@ function readFactionFile(file) {
   reader.readAsText(file, 'utf-8');
 }
 
-function filteredDecisionItems() {
+function filteredDecisionItems(rows = decisionRows()) {
   const itemNeedle = state.itemFilter.trim().toLowerCase();
   const exchangeNeedle = state.exchangeFilter.trim().toLowerCase();
-  return state.rows
+  return rows
     .filter(row => !itemNeedle || `${row.produtoNome || ''} ${row.produtoId || ''} ${row.leituraOperacional || ''}`.toLowerCase().includes(itemNeedle))
     .filter(row => !state.masterCategoryFilter.length || state.masterCategoryFilter.includes(row.categoriaOficial))
     .filter(row => !state.subCategoryFilter.length || state.subCategoryFilter.includes(row.subcategoriaTroca))
@@ -659,13 +725,14 @@ function panel() {
   if (!state.loaded) return '<div class="lr150-shell">Carregando curva RFID...</div>';
   const s = summary();
   const totals = sourceTotals();
-  const categories = categoryOptions();
+  const mapRows = decisionRows();
+  const categories = categoryOptions(state.dimensionView === 'map' ? mapRows : state.rows);
   const subcategories = subcategoryOptions();
   const risks = ['vermelho', 'amarelo', 'verde'];
   const points = uniqueOptions('pontoCritico');
   const references = uniqueOptions('trocasIdeais').map(String);
   const indications = uniqueOptionsFrom(state.rows, 'condutaDimensionamento');
-  const orderItems = sortOrderItems(listDecisionItems(filteredDecisionItems()), state.itemSort);
+  const orderItems = sortOrderItems(listDecisionItems(filteredDecisionItems(mapRows)), state.itemSort);
   const movementItems = listMovementItems(state.rows);
   const movementTotal = movementItems.reduce((sum, row) => sum + row.quantidade, 0);
   const supplyItems = movementItems.filter(row => row.direcao === 'supply');
@@ -687,6 +754,11 @@ function panel() {
     <div class="lr150-message">Trocas = estoque útil ÷ estoque ideal. Necessidade = mínimo de trocas × estoque ideal − estoque útil. Costura e estoque lavanderia excluídos. Se a base antiga não possui estoque ideal, importe novamente o Excel.</div>
     ${idealMessage ? `<div class="lr150-message" role="status">${esc(idealMessage)}</div>` : ''}
     ${!state.coverageReady?`<div class="lr150-message" role="status">${state.productionError?'Pedidos em andamento não atualizados: '+esc(state.productionError)+'. Aguarde a atualização antes de emitir novo pedido.':'Carregando pedidos em andamento para conferir a necessidade…'}</div>`:''}
+    ${state.dimensionView === 'map' && (!decisionPreferences || decisionPreferencesError) ?
+      `<div class="lr150-message" role="status">${decisionPreferencesError ?
+        (decisionPreferences ? 'Matriz de produtos indisponível. Exibindo a última seleção carregada.' :
+          'Matriz de produtos indisponível. Atualize a página para carregar o mapa.') :
+        'Carregando a seleção da matriz de produtos…'}</div>` : ''}
     ${state.dimensionView === 'imports' ? `
     <div class="lr150-top">
       <div>
@@ -756,7 +828,7 @@ function panel() {
     </div>
     ` : state.dimensionView === 'map' ? `<div class="lr150-category-report lr150-order-report">
       <div class="lr150-order-head">
-        <span><b>Resumo do enxoval</b><small>${br(orderItems.length)} peças • ${br(orderItems.filter(row => row.pedidoReal > 0).length)} com pedido • ${br(orderItems.reduce((sum, row) => sum + row.pedidoReal, 0))} pç a pedir</small></span>
+        <span><b>Resumo do enxoval</b>${decisionPreferences ? `<small>${br(orderItems.length)} peças • ${br(orderItems.filter(row => row.pedidoReal > 0).length)} com pedido • ${br(orderItems.reduce((sum, row) => sum + row.pedidoReal, 0))} pç a pedir</small>` : ''}</span>
         <div class="lr150-order-actions">
           <button id="lr150-export-items" type="button" class="lr150-export" ${orderItems.length && state.coverageReady ? '' : 'disabled'}>Extrair itens</button>
         </div>
@@ -999,7 +1071,8 @@ function render() {
 
 async function mount() {
   render();
-  await load();
+  if (!route()) return;
+  await Promise.all([load(), refreshDecisionPreferences()]);
   render();
 }
 

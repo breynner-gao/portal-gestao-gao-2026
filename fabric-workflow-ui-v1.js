@@ -789,7 +789,7 @@ function forecastProductMatrix(){
   '" aria-label="Incluir '+esc(name)+' ('+esc(ref)+') nas provisões" '+(forecastIncluded(ref)?'checked ':'')+
   (disabled?'disabled':'')+'> Incluir</label></td></tr>').join('');
  return '<details class="fw-panel" data-fw-detail-key="forecast-product-matrix"><summary>Matriz de produtos</summary>'+
-  '<p>Defina quais produtos entram nas novas provisões automáticas. A alteração é salva ao marcar ou desmarcar.</p>'+
+  '<p>Defina quais produtos aparecem no mapa de peças e entram nas novas provisões automáticas. A alteração é salva ao marcar ou desmarcar.</p>'+
   (state.forecastPreferencesError?'<p role="alert">Não foi possível carregar as configurações. Atualize os dados.</p>':'')+
   '<label class="fw-field">Buscar produto<input type="search" data-fw-forecast-search placeholder="Nome ou referência"></label>'+
   '<p data-fw-forecast-status role="status"></p><div class="fw-table-scroll"><table><thead><tr><th>Referência</th><th>Produto</th><th>Incluir nas provisões</th></tr></thead><tbody>'+
@@ -806,7 +806,10 @@ async function saveForecastSetting(input){
   await rpc('fabric_faction_set_forecast',{p_org:state.org,p_reference:ref,p_include:include});
   state.forecastPreferences=[...(state.forecastPreferences||[]).filter(row=>row.product_reference!==ref),
    {product_reference:ref,include_in_forecast:include}];
-  status.textContent=include?'Produto incluído nas provisões.':'Produto retirado das provisões.';
+  window.dispatchEvent(new CustomEvent('gao-fabric-forecast-setting-saved',{
+   detail:{organizationId:state.org,reference:ref,include}
+  }));
+  status.textContent=include?'Produto incluído no mapa e nas provisões.':'Produto retirado do mapa e das provisões.';
   if(input.closest('dialog[data-fw-buy-dialog]'))render();
  }catch(error){
   input.checked=forecastIncluded(ref);
