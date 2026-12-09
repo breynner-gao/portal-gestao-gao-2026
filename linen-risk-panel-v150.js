@@ -1,4 +1,4 @@
-import { isClientReport, normalizeClientReport, dimensionByClient, clientDimensionTable } from './linen-client-dimension-v1.mjs?v=2';
+import { isClientReport, normalizeClientReport, dimensionByClient, clientDimensionTable } from './linen-client-dimension-v1.mjs?v=3';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
 import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listDecisionItems, listMovementItems, parseDelimitedRows, sortOrderItems, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=232';
@@ -331,7 +331,7 @@ function clientDimensionPanel(report, rows) {
       <label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
       <div class="lr150-legend"><b>Régua de trocas</b><span>Vermelho · até 6 completas</span><span>Amarelo · 7 completas</span><span>Verde · a partir de 8</span><span>A alocar · saldo da GAO com destinação pendente</span></div>
       <div data-client-dimension-results>${clientDimensionTable(rows, clientGroup, clientSearch)}</div>
-      <p>Trocas = estoque útil ÷ média diária. Déficit físico = meta em peças − estoque útil, com mínimo zero e antes de ordens em andamento. O estoque útil soma cliente, área crítica, mercado, qualidade, desengoma, relave e depósito GAO. Para referências em mais de uma carteira, o saldo GAO exige destinação confirmada. Costura fica fora do cálculo.</p>
+      <p>Trocas = estoque útil ÷ média diária. Déficit físico = meta em peças − estoque útil, com mínimo zero e antes de ordens em andamento. O estoque útil soma cliente, área crítica, mercado, qualidade, desengoma, relave e depósito GAO. As trocas por local marcadas com saldo a alocar mostram a cobertura se todo aquele saldo for destinado à carteira. O total da carteira usa os saldos confirmados. Costura fica fora do cálculo.</p>
       <p>A necessidade automática considera somente referências exclusivas do pool com saldo conciliado. Dedicados e referências compartilhadas são conferidos nesta tela.</p>
     ` : ''}</section>`;
 }
@@ -1180,7 +1180,11 @@ function render() {
     .filter(row => !decisionPreferences.references.has(row.product))
     .map(row => {
       const need = row.group === 'pool' ? covered.get(row.product) : null;
-      return {...row, inProgress:need?.emProducao, netOrder:need?.pedidoReal};
+      const reference = {produtoId:row.product, produtoNome:row.name};
+      const inProgress = state.coverageReady
+        ? factionQuantityFor(reference, state.trackingMap) + factionQuantityFor(reference, state.serviceOrderMap)
+        : null;
+      return {...row, inProgress, netOrder:need?.pedidoReal};
     }) : [];
   window.GAO_LINEN_SOURCE_UPDATED_AT = report && report.as_of !== state.asOf ? null : state.cloudUpdatedAt || null;
   window.GAO_LINEN_NEED_SNAPSHOT = needs.map(row => ({ produtoId: row.produtoId, produtoNome: row.produtoNome, calculoDisponivel:row.calculoDisponivel, pedidoReal: row.pedidoReal, estoqueUtil:row.estoqueUtil, estoqueGao:row.estoqueGao, trocaReferencia:row.trocaReferencia, metaTrocas:row.mediaDiaria>0&&row.trocaReferencia>0?Math.ceil(row.mediaDiaria*row.trocaReferencia):null, coverageReady:state.coverageReady, necessidade:row.compraSugerida, pendingTracking:factionQuantityFor(row,state.trackingMap), pendingServiceOrders:factionQuantityFor(row,state.serviceOrderMap), needWithoutTracking:Math.max(0,Number(row.compraSugerida||0)-factionQuantityFor(row,state.trackingMap)), asOf: report?.as_of || state.asOf }));

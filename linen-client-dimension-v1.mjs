@@ -81,9 +81,9 @@ export function dimensionByClient(rows, references = new Map()) {
         product, name, category, group, groupName: group === 'pool' ? 'GAO Pool' : clientName,
         clients: groupLines, daily, clientStock, stock, central, pendingStock, ideal, target, gap,
         stockAtLocations, sewing, sharedStock: groups.size > 1,
-        exchanges, exchangeClientArea: pendingStock ? null : ratio(clientStock + stockAtLocations.area),
-        exchangeMarket: pendingStock ? null : ratio(stockAtLocations.market),
-        exchangeDepot: pendingStock ? null : ratio(stockAtLocations.depot),
+        exchanges, exchangeClientArea: stockAtLocations.area === null ? null : ratio(clientStock + stockAtLocations.area),
+        exchangeMarket: ratio(stockAtLocations.market),
+        exchangeDepot: ratio(stockAtLocations.depot),
         risk: exchanges === null ? null : classifyRisk(Math.floor(exchanges)),
         exclusive: groups.size === 1,
         depot: pendingStock ? 0 : first.stock.depot
@@ -100,6 +100,10 @@ const pieces = value => value == null ? '—' : fmt(value) + ' pç';
 const card = (label, value, note = '', style = '') => `<span class="${style}"><b>${label}</b>${value}${note ? `<small>${note}</small>` : ''}</span>`;
 
 function clientDimensionRow(row) {
+  const locationExchange = (label, ratio, location) => {
+    const note = row.pendingStock && row.stockAtLocations[location] > 0 && ratio !== null ? 'Com saldo a alocar' : '';
+    return card(label, fmt(ratio), note);
+  };
   return `<tr${row.risk && !row.pendingStock ? ` class="lr150-row-${row.risk}"` : ''}>
     <td><strong>${esc(row.name)}</strong> · ${esc(row.product)}
       <small>${esc(row.groupName)} · ${esc(row.category)}</small>
@@ -119,9 +123,9 @@ function clientDimensionRow(row) {
       ${card('Total considerado', pieces(row.stock), row.pendingStock ? 'Só no cliente' : '', 'strong lr150-total-card')}
     </div>${row.pendingStock && row.central !== null ? `<small>Saldo GAO a alocar: ${pieces(row.central)}</small>` : ''}</td>
     <td><div class="lr150-data-grid lr150-data-grid-tight">
-      ${card('Cliente + área crítica', fmt(row.exchangeClientArea))}
-      ${card('Mercado', fmt(row.exchangeMarket))}
-      ${card('Depósito GAO', fmt(row.exchangeDepot))}
+      ${locationExchange('Cliente + área crítica', row.exchangeClientArea, 'area')}
+      ${locationExchange('Mercado', row.exchangeMarket, 'market')}
+      ${locationExchange('Depósito GAO', row.exchangeDepot, 'depot')}
       ${card('Trocas atuais', fmt(row.exchanges), row.pendingStock && row.exchanges !== null ? 'Só no cliente' : '', 'strong lr150-total-card')}
       ${card('Média diária', `${fmt(row.daily)} pç/dia`)}
       <label class="lr150-ideal-card"><b>Ideal</b><input class="lr150-ideal-input" type="number" min="0.1" max="99" step="0.1"
@@ -130,7 +134,7 @@ function clientDimensionRow(row) {
     </div></td>
     <td><div class="lr150-decision">
       ${card('Meta em peças', pieces(row.target))}
-      ${card('Em andamento', pieces(row.inProgress))}
+      ${card('Em andamento', row.inProgress == null ? 'A consultar' : pieces(row.inProgress), row.inProgress > 0 && row.netOrder == null ? 'Total da referência · carteira a confirmar' : '')}
       <strong><b>Déficit físico</b>${row.gap === null ? 'Sem média diária' : row.pendingStock ? 'Até ' + pieces(row.gap) : pieces(row.gap)}</strong>
       ${card('Pedido após deduções', row.netOrder == null ? 'A conferir' : pieces(row.netOrder))}
     </div></td>

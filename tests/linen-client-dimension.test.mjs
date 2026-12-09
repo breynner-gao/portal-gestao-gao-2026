@@ -39,9 +39,14 @@ test('mostra saldo por local como pendente quando pool e dedicado compartilham a
   assert.equal(pool.stockAtLocations.area, 80);
   assert.equal(pool.stock, 20);
   assert.equal(pool.exchanges, 2);
-  assert.equal(pool.exchangeClientArea, null);
-  assert.equal(pool.exchangeDepot, null);
+  assert.equal(pool.exchangeClientArea, 10);
+  assert.equal(pool.exchangeDepot, 5);
+  pool.inProgress = 120;
   const html = clientDimensionTable(rows, 'pool', '123');
+  assert.match(html, /Em andamento<\/b>120 pç<small>Total da referência · carteira a confirmar/);
+  assert.match(html, /Cliente \+ área crítica<\/b>10<small>Com saldo a alocar/);
+  assert.match(html, /Mercado<\/b>2<small>Com saldo a alocar/);
+  assert.match(html, /Depósito GAO<\/b>5<small>Com saldo a alocar/);
   assert.match(html, /Área crítica<\/b>80 pç<small>A alocar/);
   assert.match(html, /Trocas atuais<\/b>2<small>Só no cliente/);
   const dedicatedHtml = clientDimensionTable(rows, '60', '123');
