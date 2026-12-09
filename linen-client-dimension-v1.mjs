@@ -1,10 +1,14 @@
-import { exchangeReference } from './linen-risk-rules-v150.mjs?v=232';
+import { classifyRisk, exchangeReference } from './linen-risk-rules-v150.mjs?v=232';
 
 const dedicated = new Set(['19', '60']);
 const locations = {
   area: 'area_critica', market: 'mercado', quality: 'qualidade',
   finishing: 'desengoma_gao', rewash: 'relave_geral', depot: 'deposito_gao'
 };
+const stockCards = [
+  ['area', 'Área crítica'], ['market', 'Mercado'], ['depot', 'Depósito GAO'],
+  ['rewash', 'Relave'], ['quality', 'Qualidade'], ['finishing', 'Desengoma']
+];
 const sum = values => values.reduce((total, value) => total + value, 0);
 export const isClientReport = rows => rows.some(row => 'cliente_id' in row || 'cliente_nome' in row);
 
@@ -35,6 +39,7 @@ export function normalizeClientReport(rows) {
     return {
       client, clientName, product, name, category: String(row.categoria ?? ''),
       daily: read('media_diaria'), atClient: read('estoque_cliente'),
+      sewing: String(row.costura ?? '').trim() === '' ? null : read('costura'),
       stock: Object.fromEntries(Object.entries(locations).map(([name, column]) => [name, read(column)]))
     };
   });
@@ -55,9 +60,13 @@ export function dimensionByClient(rows, references = new Map()) {
       groups.get(group).push(line);
     }
     const first = lines[0];
-    const consistent = lines.every(line => Object.keys(locations).every(key => line.stock[key] === first.stock[key]));
-    const central = consistent ? sum(Object.values(first.stock)) : null;
-    const pendingStock = !consistent || (groups.size > 1 && central > 0);
+    const stockAtLocations = Object.fromEntries(Object.keys(locations).map(key => [
+      key, lines.every(line => line.stock[key] === first.stock[key]) ? first.stock[key] : null
+    ]));
+    const values = Object.values(stockAtLocations);
+    const central = values.includes(null) ? null : sum(values);
+    const sewing = lines.every(line => line.sewing === first.sewing) ? first.sewing ?? null : null;
+    const pendingStock = central === null || (groups.size > 1 && central > 0);
     for (const [group, groupLines] of groups) {
       const { name, category, clientName } = groupLines[0];
       const clientStock = sum(groupLines.map(line => line.atClient));
@@ -66,10 +75,17 @@ export function dimensionByClient(rows, references = new Map()) {
       const ideal = exchangeReference({ categoria: category }, references.get('ID:' + product));
       const target = daily > 0 ? Math.ceil(Number((ideal * daily).toFixed(8))) : null;
       const gap = target === null ? null : Math.max(0, target - stock);
+      const ratio = quantity => quantity !== null && daily > 0 ? quantity / daily : null;
+      const exchanges = ratio(stock);
       result.push({
         product, name, category, group, groupName: group === 'pool' ? 'GAO Pool' : clientName,
         clients: groupLines, daily, clientStock, stock, central, pendingStock, ideal, target, gap,
-        exchanges: daily > 0 ? stock / daily : null, exclusive: groups.size === 1,
+        stockAtLocations, sewing, sharedStock: groups.size > 1,
+        exchanges, exchangeClientArea: pendingStock ? null : ratio(clientStock + stockAtLocations.area),
+        exchangeMarket: pendingStock ? null : ratio(stockAtLocations.market),
+        exchangeDepot: pendingStock ? null : ratio(stockAtLocations.depot),
+        risk: exchanges === null ? null : classifyRisk(Math.floor(exchanges)),
+        exclusive: groups.size === 1,
         depot: pendingStock ? 0 : first.stock.depot
       });
     }
@@ -78,7 +94,48 @@ export function dimensionByClient(rows, references = new Map()) {
 }
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = value => value === null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+const fmt = value => value == null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+
+const pieces = value => value == null ? '—' : fmt(value) + ' pç';
+const card = (label, value, note = '', style = '') => `<span class="${style}"><b>${label}</b>${value}${note ? `<small>${note}</small>` : ''}</span>`;
+
+function clientDimensionRow(row) {
+  return `<tr${row.risk && !row.pendingStock ? ` class="lr150-row-${row.risk}"` : ''}>
+    <td><strong>${esc(row.name)}</strong> · ${esc(row.product)}
+      <small>${esc(row.groupName)} · ${esc(row.category)}</small>
+      ${row.pendingStock ? '<span class="lr150-pill amarelo">Saldo a conferir</span>' : row.risk ? `<span class="lr150-pill ${row.risk}">${row.risk}</span>` : ''}
+      <details><summary>${row.clients.length} ${row.clients.length === 1 ? 'cliente na base' : 'clientes na base'}</summary>
+        <ul>${row.clients.map(client => `<li>${esc(client.clientName)} · ${fmt(client.daily)} pç/dia · ${pieces(client.atClient)} em estoque</li>`).join('')}</ul>
+      </details>
+    </td>
+    <td><div class="lr150-data-grid">
+      ${card('Cliente', pieces(row.clientStock))}
+      ${stockCards.map(([key, label]) => {
+        const quantity = row.stockAtLocations[key];
+        const note = quantity === null ? 'Divergente' : (row.pendingStock && quantity > 0 ? 'A alocar' : '');
+        return card(label, pieces(quantity), note);
+      }).join('')}
+      ${card('Costura', pieces(row.sewing), row.sharedStock && row.sewing > 0 ? 'Saldo geral · fora do total' : 'Fora do total', 'lr150-discard')}
+      ${card('Total considerado', pieces(row.stock), row.pendingStock ? 'Só no cliente' : '', 'strong lr150-total-card')}
+    </div>${row.pendingStock && row.central !== null ? `<small>Saldo GAO a alocar: ${pieces(row.central)}</small>` : ''}</td>
+    <td><div class="lr150-data-grid lr150-data-grid-tight">
+      ${card('Cliente + área crítica', fmt(row.exchangeClientArea))}
+      ${card('Mercado', fmt(row.exchangeMarket))}
+      ${card('Depósito GAO', fmt(row.exchangeDepot))}
+      ${card('Trocas atuais', fmt(row.exchanges), row.pendingStock && row.exchanges !== null ? 'Só no cliente' : '', 'strong lr150-total-card')}
+      ${card('Média diária', `${fmt(row.daily)} pç/dia`)}
+      <label class="lr150-ideal-card"><b>Ideal</b><input class="lr150-ideal-input" type="number" min="0.1" max="99" step="0.1"
+        aria-label="Meta de trocas de ${esc(row.name)}" value="${esc(row.ideal)}" data-produto-id="${esc(row.product)}"
+        data-produto-nome="${esc(row.name)}" data-previous-value="${esc(row.ideal)}"><em>trocas</em></label>
+    </div></td>
+    <td><div class="lr150-decision">
+      ${card('Meta em peças', pieces(row.target))}
+      ${card('Em andamento', pieces(row.inProgress))}
+      <strong><b>Déficit físico</b>${row.gap === null ? 'Sem média diária' : row.pendingStock ? 'Até ' + pieces(row.gap) : pieces(row.gap)}</strong>
+      ${card('Pedido após deduções', row.netOrder == null ? 'A conferir' : pieces(row.netOrder))}
+    </div></td>
+  </tr>`;
+}
 
 export function clientDimensionTable(rows, group, search) {
   const visible = rows.filter(row => (group === 'pool' ? row.group === 'pool' : group === 'dedicated' ? row.group !== 'pool' : row.group === group)
@@ -86,12 +143,8 @@ export function clientDimensionTable(rows, group, search) {
   const pending = visible.filter(row => row.pendingStock);
   const confirmed = visible.filter(row => !row.pendingStock && row.gap !== null);
   return `<p role="status">${visible.length} itens · ${fmt(sum(confirmed.map(row => row.gap)))} pç de déficit físico apurado · ${pending.length} itens com saldo GAO a conferir</p>
-    <div class="lr150-table-wrap"><table><thead><tr><th>Peça / cliente</th><th>Média diária</th><th>No cliente</th><th>Saldo GAO contado</th><th>Trocas atuais / meta</th><th>Meta em peças</th><th>Déficit físico*</th></tr></thead>
-    <tbody>${visible.map(row => `<tr><td><strong>${esc(row.name)}</strong> · ${esc(row.product)}<br>${esc(row.groupName)}
-    <details><summary>${row.clients.length} ${row.clients.length === 1 ? 'cliente na base' : 'clientes na base'}</summary>
-    <ul>${row.clients.map(client => `<li>${esc(client.clientName)} · ${fmt(client.daily)} pç/dia · ${fmt(client.atClient)} pç em estoque</li>`).join('')}</ul></details></td>
-    <td>${fmt(row.daily)}</td><td>${fmt(row.clientStock)}</td>
-    <td>${row.pendingStock ? (row.central === null ? 'Saldo divergente no CSV' : fmt(row.central) + ' pç a alocar') : fmt(row.central)}</td>
-    <td>${fmt(row.exchanges)} / <input class="lr150-ideal-input" type="number" min="0.1" max="99" step="0.1" aria-label="Meta de trocas de ${esc(row.name)}" value="${esc(row.ideal)}" data-produto-id="${esc(row.product)}" data-produto-nome="${esc(row.name)}" data-previous-value="${esc(row.ideal)}">${row.pendingStock && row.exchanges !== null ? ' (só no cliente)' : ''}</td>
-    <td>${fmt(row.target)}</td><td>${row.gap === null ? 'Sem média diária' : row.pendingStock ? 'Até ' + fmt(row.gap) + ' pç · pendente' : '<strong>' + fmt(row.gap) + ' pç</strong>'}</td></tr>`).join('') || '<tr><td colspan="7">Nenhuma peça nesse filtro.</td></tr>'}</tbody></table></div>`;
+    <div class="lr150-table-wrap"><table class="lr150-table lr150-client-map">
+      <thead><tr class="lr150-label-row"><th>Item / carteira</th><th>Estoques por local</th><th>Trocas</th><th>Decisão</th></tr></thead>
+      <tbody>${visible.map(clientDimensionRow).join('') || '<tr><td colspan="4">Nenhuma peça nesse filtro.</td></tr>'}</tbody>
+    </table></div>`;
 }

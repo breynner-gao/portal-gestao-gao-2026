@@ -1,4 +1,4 @@
-import { isClientReport, normalizeClientReport, dimensionByClient, clientDimensionTable } from './linen-client-dimension-v1.mjs?v=1';
+import { isClientReport, normalizeClientReport, dimensionByClient, clientDimensionTable } from './linen-client-dimension-v1.mjs?v=2';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
 import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listDecisionItems, listMovementItems, parseDelimitedRows, sortOrderItems, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=232';
@@ -329,8 +329,9 @@ function clientDimensionPanel(report, rows) {
         ${options.map(([key, label]) => `<button type="button" data-client-dimension-group="${key}" class="${clientGroup === key ? 'active' : ''}" aria-pressed="${clientGroup === key}">${label}</button>`).join('')}
       </nav>
       <label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
+      <div class="lr150-legend"><b>Régua de trocas</b><span>Vermelho · até 6 completas</span><span>Amarelo · 7 completas</span><span>Verde · a partir de 8</span><span>A alocar · saldo da GAO com destinação pendente</span></div>
       <div data-client-dimension-results>${clientDimensionTable(rows, clientGroup, clientSearch)}</div>
-      <p>* Trocas = estoque útil ÷ média diária. Déficit físico = meta em peças − estoque útil, com mínimo zero e antes de ordens em andamento. O estoque útil soma cliente, área crítica, mercado, qualidade, desengoma, relave e depósito GAO. Para referências em mais de uma carteira, o saldo GAO exige destinação confirmada. Costura fica fora do cálculo.</p>
+      <p>Trocas = estoque útil ÷ média diária. Déficit físico = meta em peças − estoque útil, com mínimo zero e antes de ordens em andamento. O estoque útil soma cliente, área crítica, mercado, qualidade, desengoma, relave e depósito GAO. Para referências em mais de uma carteira, o saldo GAO exige destinação confirmada. Costura fica fora do cálculo.</p>
       <p>A necessidade automática considera somente referências exclusivas do pool com saldo conciliado. Dedicados e referências compartilhadas são conferidos nesta tela.</p>
     ` : ''}</section>`;
 }
@@ -1168,14 +1169,19 @@ function render() {
   const activeStart = document.activeElement?.selectionStart;
   const report = currentClientReport();
   const scopedRows = report ? dimensionByClient(report.rows, idealReferences) : [];
-  const mapRows = decisionPreferences
-    ? scopedRows.filter(row => !decisionPreferences.references.has(row.product)) : [];
   const eligible = scopedRows.filter(row => row.group === 'pool' && row.exclusive && !row.pendingStock && row.gap !== null).map(row => ({
     produtoId: row.product, produtoNome: row.name, mediaDiaria: row.daily, categoria: row.category,
     estoqueUtil: row.stock, estoqueGao: row.depot, trocaReferencia: row.ideal, calculoDisponivel: true,
     compraSugerida: row.gap, pedidoReal: row.gap
   }));
   const needs = report ? applyPendingProductionCoverage(eligible, state) : legacyHasClientRows() ? [] : state.rows;
+  const covered = new Map(report && state.coverageReady ? needs.map(row => [row.produtoId, row]) : []);
+  const mapRows = decisionPreferences ? scopedRows
+    .filter(row => !decisionPreferences.references.has(row.product))
+    .map(row => {
+      const need = row.group === 'pool' ? covered.get(row.product) : null;
+      return {...row, inProgress:need?.emProducao, netOrder:need?.pedidoReal};
+    }) : [];
   window.GAO_LINEN_SOURCE_UPDATED_AT = report && report.as_of !== state.asOf ? null : state.cloudUpdatedAt || null;
   window.GAO_LINEN_NEED_SNAPSHOT = needs.map(row => ({ produtoId: row.produtoId, produtoNome: row.produtoNome, calculoDisponivel:row.calculoDisponivel, pedidoReal: row.pedidoReal, estoqueUtil:row.estoqueUtil, estoqueGao:row.estoqueGao, trocaReferencia:row.trocaReferencia, metaTrocas:row.mediaDiaria>0&&row.trocaReferencia>0?Math.ceil(row.mediaDiaria*row.trocaReferencia):null, coverageReady:state.coverageReady, necessidade:row.compraSugerida, pendingTracking:factionQuantityFor(row,state.trackingMap), pendingServiceOrders:factionQuantityFor(row,state.serviceOrderMap), needWithoutTracking:Math.max(0,Number(row.compraSugerida||0)-factionQuantityFor(row,state.trackingMap)), asOf: report?.as_of || state.asOf }));
   const recordsOpen = shell.querySelector('#lr150-movement-records')?.open;
@@ -1219,6 +1225,7 @@ css.textContent += '.lr150-ideal-card{display:grid!important;grid-template-colum
 css.textContent += '.lr150-movement-flags{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 6px}.lr150-movement-flags span{display:inline-flex;align-items:center;gap:5px;border:1px solid #d7e4ef;border-radius:999px;background:#fff;padding:6px 9px;color:#54708e;font-size:11px;font-weight:800}.lr150-movement-flags span.critical{color:#a32626;background:#fff3f3;border-color:#f1c4c4}.lr150-movement-flags i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3188cc}.lr150-movement-flags .critical i{background:#dc2626}.lr150-movement-status{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:4px 6px;background:#fff3f3;color:#a32626;font-size:11px;font-weight:900;white-space:nowrap}.lr150-movement-status.return{background:#fff8df;color:#805600}.lr150-movement-status i{width:7px;height:7px;border-radius:50%;background:#dc2626}.lr150-movement-status.return i{background:#e4b32e}';
 css.textContent += `.lr150-movement-nav{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px}.lr150-movement-nav button{flex:1 1 220px;text-align:left;border:1px solid #b9d1e8;border-radius:8px;background:#fff;color:#174a78;padding:12px 14px;cursor:pointer;font:inherit}.lr150-movement-nav b,.lr150-movement-nav span,.lr150-movement-nav small{display:block}.lr150-movement-nav b{font-size:15px;margin-bottom:5px}.lr150-movement-nav span{font-size:13px}.lr150-movement-nav small{font-size:12px;margin-top:6px}.lr150-movement-nav button.active{background:#eaf5ff;border:2px solid #3188cc;padding:11px 13px}.lr150-movement-nav button:focus-visible{outline:3px solid #91c4eb;outline-offset:2px}.lr150-movement-rule{font-size:12px;color:#54708e;margin:8px 0 12px}.lr150-movement-items{min-width:1000px;table-layout:fixed}.lr150-movement-items th,.lr150-movement-items td{width:auto!important;text-align:center}.lr150-movement-items th:first-child,.lr150-movement-items td:first-child{width:270px!important;text-align:left}.lr150-movement-items small{display:block;color:#607d9b;font-size:11px;margin-top:4px}.lr150-movement-items .lr150-transfer-qty{background:#eaf5ff;color:#082d52}`;
 css.textContent += '.gao-sidebar .gao-textile-subnav{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:3px!important;width:auto!important;min-width:0!important;margin:0 0 10px 14px!important;padding:4px 0 4px 12px!important;border-left:1px solid rgba(255,255,255,.35)!important;background:transparent!important}.gao-sidebar .gao-textile-subnav button{display:block!important;min-width:0!important;width:100%!important;min-height:44px!important;border:0!important;border-radius:8px!important;background:transparent!important;color:#dceefa!important;text-align:left!important;white-space:normal!important;font-size:14px!important;line-height:1.4!important;padding:9px 10px!important;touch-action:manipulation!important}.gao-sidebar .gao-textile-subnav button:hover,.gao-sidebar .gao-textile-subnav button.active{background:#2f6f9e!important;color:#fff!important}';
+css.textContent += `.lr150-table.lr150-client-map{min-width:1060px}.lr150-client-map td{vertical-align:top}.lr150-client-map td:first-child details{margin-top:7px}.lr150-client-map td:first-child ul{padding-left:15px}.lr150-client-map .lr150-data-grid span,.lr150-client-map .lr150-decision span{white-space:normal}.lr150-client-map .lr150-data-grid span small{margin:2px 0 0}.lr150-client-map .lr150-total-card{grid-column:auto}`;
 document.head.appendChild(css);
 
 let last = '';
