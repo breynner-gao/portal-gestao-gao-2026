@@ -1,6 +1,7 @@
+import { isClientReport, normalizeClientReport, dimensionByClient, clientDimensionTable } from './linen-client-dimension-v1.mjs?v=1';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
-import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listDecisionItems, listMovementItems, parseDelimitedRows, sortOrderItems, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=231';
+import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listDecisionItems, listMovementItems, parseDelimitedRows, sortOrderItems, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=232';
 
 const DATA = '/assets/linen-rfid-report-2026-10-13.json';
 const FACTION_DATA = '/assets/linen-production-pending-2026-10-13.json';
@@ -253,6 +254,87 @@ async function cloudContext() {
   return { token, userId, organizationId: member.organization_id, canWrite };
 }
 
+let clientReport = null;
+let clientNotice = '';
+let clientGroup = 'pool';
+let clientSearch = '';
+let clientSaving = false;
+let clientAsOf = '';
+
+function legacyHasClientRows() {
+  const ids = state.baseRows.map(row => String(row.produtoId || '').trim()).filter(Boolean);
+  return /por[ _-]+cliente/i.test(state.fileName) || ids.length !== new Set(ids).size;
+}
+
+function currentClientReport() {
+  return clientReport?.rows?.length && (!state.asOf || clientReport.as_of >= state.asOf)
+    ? clientReport : null;
+}
+
+async function clientSnapshotRequest(context, method = 'GET', report = null) {
+  const query = method === 'GET'
+    ? new URLSearchParams({organization_id: 'eq.' + context.organizationId, select: 'rows,file_name,as_of'})
+    : new URLSearchParams({on_conflict: 'organization_id'});
+  const response = await fetch(SUPABASE_URL + '/rest/v1/linen_client_snapshots?' + query, {
+    method,
+    headers: {
+      apikey: SUPABASE_KEY, Authorization: 'Bearer ' + context.token,
+      'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=representation'
+    },
+    body: report ? JSON.stringify(report) : undefined,
+    cache: 'no-store', signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw Error('Não foi possível acessar a base por cliente.');
+  return (await response.json())[0] ?? null;
+}
+
+async function saveClientReport(rows, fileName) {
+  if (clientSaving) return;
+  clientSaving = true;
+  clientNotice = 'Validando relatório por cliente…';
+  render();
+  try {
+    const normalized = normalizeClientReport(rows);
+    const date = clientAsOf || currentClientReport()?.as_of || todayLocal();
+    if (date > todayLocal() || date < (clientReport?.as_of || '') || date < (state.asOf || '')) {
+      throw Error('Informe uma data até hoje e igual ou posterior à última posição.');
+    }
+    const context = await cloudContext();
+    if (!context.canWrite) throw Error('Seu perfil não tem permissão para atualizar a posição.');
+    clientReport = await clientSnapshotRequest(context, 'POST', {
+      organization_id: context.organizationId, rows: normalized, as_of: date,
+      file_name: fileName, updated_by: context.userId, updated_at: new Date().toISOString()
+    });
+    clientNotice = 'Relatório por cliente atualizado.';
+    state.dimensionView = 'map';
+  } catch (error) {
+    clientNotice = error.message;
+  } finally {
+    clientSaving = false;
+    render();
+  }
+}
+
+function clientDimensionPanel(report, rows) {
+  const options = [['pool','GAO Pool'], ['dedicated','GAO Dedicado · todos'], ['19','GAO Dedicado · Le Jardin'], ['60','GAO Dedicado · Hospital Einstein']];
+  return `<section class="lr150-category-report" aria-label="Dimensionamento por carteira">
+    <h3>Dimensionamento de trocas</h3>
+    <p>${report ? 'Posição de ' + esc(dateBr(report.as_of)) + ' · ' + esc(report.file_name) : 'Carregue a posição por cliente para apurar pool e dedicado.'}</p>
+    ${state.cloudCanWrite ? `<div class="lr150-period-bar"><label>Data da posição<input id="lr150-client-asof" type="date" max="${todayLocal()}" value="${esc(clientAsOf || report?.as_of || todayLocal())}"></label>
+      <label class="lr150-upload"><input id="lr150-client-file" type="file" accept=".csv,.txt" ${clientSaving ? 'disabled' : ''}><span>Atualizar relatório por cliente</span></label></div>` : ''}
+    ${idealMessage ? `<p role="status">${esc(idealMessage)}</p>` : ''}
+    ${clientNotice ? `<p role="status">${esc(clientNotice)}</p>` : ''}
+    ${report ? `
+      <nav class="lr150-dimension-nav" aria-label="Carteira de enxoval">
+        ${options.map(([key, label]) => `<button type="button" data-client-dimension-group="${key}" class="${clientGroup === key ? 'active' : ''}" aria-pressed="${clientGroup === key}">${label}</button>`).join('')}
+      </nav>
+      <label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
+      <div data-client-dimension-results>${clientDimensionTable(rows, clientGroup, clientSearch)}</div>
+      <p>* Trocas = estoque útil ÷ média diária. Déficit físico = meta em peças − estoque útil, com mínimo zero e antes de ordens em andamento. O estoque útil soma cliente, área crítica, mercado, qualidade, desengoma, relave e depósito GAO. Para referências em mais de uma carteira, o saldo GAO exige destinação confirmada. Costura fica fora do cálculo.</p>
+      <p>A necessidade automática considera somente referências exclusivas do pool com saldo conciliado. Dedicados e referências compartilhadas são conferidos nesta tela.</p>
+    ` : ''}</section>`;
+}
+
 async function loadSharedSnapshot(context) {
   const params = new URLSearchParams({
     select: 'rows,file_name,source_sheet,source_rule,as_of,informed_at,updated_at',
@@ -338,12 +420,14 @@ async function load(force = false) {
     const context = await cloudContext();
     state = { ...state, cloudReady: true, cloudCanWrite: context.canWrite, cloudOrgId: context.organizationId };
     const revision = idealRevision;
-    const [snapshot, references] = await Promise.allSettled([loadSharedSnapshot(context), readIdealReferences(context)]);
+    const [snapshot, references, clients] = await Promise.allSettled([loadSharedSnapshot(context), readIdealReferences(context), clientSnapshotRequest(context)]);
     if (startingRevision !== rfidRevision) return;
     if (references.status === 'fulfilled' && revision === idealRevision && !idealSaving) {
       idealReferences = references.value;
       idealMessage = '';
     } else if (references.status === 'rejected') idealMessage = references.reason.message;
+    if (!clientSaving && clients.status === 'fulfilled') clientReport = clients.value;
+    if (clients.status === 'rejected' && !clientReport) clientNotice = clients.reason.message;
     if (snapshot.status === 'rejected') throw snapshot.reason;
     shared = snapshot.value;
     if (shared?.rows?.length && (!current?.needsCloudSync || Date.parse(shared.updated_at) > (Date.parse(current.cloudUpdatedAt) || 0))) {
@@ -507,6 +591,7 @@ function sortHeader(label, value) {
 
 function applyUploadedRows(rows, fileName) {
   rows = normalizeImportedLinenRows(rows);
+  if (isClientReport(rows)) return void saveClientReport(rows, fileName);
   const summary = summarizeRows(rows);
   if (!summary.rows.length) {
     state = { ...state, uploadMessage: 'Não encontrei itens identificados nessa planilha.' };
@@ -720,7 +805,16 @@ function textileMenu(){return `    <nav class="lr150-dimension-nav" aria-label="
 </nav>`;}
 
 const returnToolbar = '<div class="lr150-return"><button type="button" data-fw-back>← Voltar</button></div>';
-function panel() {
+function panel(scopedRows) {
+  const report = currentClientReport();
+  if (state.loaded && (report || legacyHasClientRows()) && state.dimensionView === 'map') {
+    return `<section class="lr150-shell">${textileMenu()}${returnToolbar}${clientDimensionPanel(report, scopedRows)}</section>`;
+  }
+  if (state.loaded && (report || legacyHasClientRows()) && state.dimensionView === 'movements') {
+    return `<section class="lr150-shell">${textileMenu()}${returnToolbar}
+      <p>As sugestões de transferência aguardam a conciliação dos saldos com suas carteiras.</p>
+      <details id="lr150-movement-records"><summary>Pendências e histórico</summary><div id="gao-linen-operations"></div></details></section>`;
+  }
   if (state.error) return `${textileMenu()}<div class="lr150-shell error">${returnToolbar}<strong>Curva RFID indisponível</strong><p>${esc(state.error)}</p><p>Os arquivos-base do RFID não estão publicados neste endereço. Para recuperar os dados sem inventar números, envie o relatório RFID original em CSV, JSON ou Excel:</p><label class="lr150-upload"><input id="lr150-file" type="file" accept=".csv,.txt,.json,.xlsx,.xls"><span>Selecionar relatório RFID</span></label>${state.uploadMessage ? `<div class="lr150-message">${esc(state.uploadMessage)}</div>` : ''}<small style="display:block;margin-top:10px;color:#54708e">A planilha de produção da facção é separada e não substitui o relatório RFID.</small></div>`;
   if (!state.loaded) return '<div class="lr150-shell">Carregando curva RFID...</div>';
   const s = summary();
@@ -889,7 +983,41 @@ function panel() {
   </section>`;
 }
 
-function bind() {
+function bindIdealInputs() {
+  document.querySelectorAll('.lr150-ideal-input').forEach(input => {
+    input.addEventListener('change', editIdealReference);
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      void editIdealReference(event);
+    });
+  });
+}
+
+function bind(scopedRows) {
+  document.querySelectorAll('[data-client-dimension-group]').forEach(button => {
+    button.onclick = () => { clientGroup = button.dataset.clientDimensionGroup; render(); };
+  });
+  const search = document.querySelector('#lr150-client-search');
+  if (search) search.oninput = () => {
+    clientSearch = search.value;
+    document.querySelector('[data-client-dimension-results]').innerHTML = clientDimensionTable(scopedRows, clientGroup, clientSearch);
+    bindIdealInputs();
+  };
+  const clientDate = document.querySelector('#lr150-client-asof');
+  if (clientDate) clientDate.onchange = () => { clientAsOf = clientDate.value; };
+  const clientFile = document.querySelector('#lr150-client-file');
+  if (clientFile) clientFile.onchange = async () => {
+    const file = clientFile.files[0];
+    clientFile.value = '';
+    if (!file) return;
+    try {
+      await saveClientReport(parseDelimitedRows(await file.text()), file.name);
+    } catch (error) {
+      clientNotice = error.message;
+      render();
+    }
+  };
  document.querySelectorAll('[data-dimension-view]').forEach(b=>b.classList.toggle('active',b.dataset.dimensionView===state.dimensionView));
   document.querySelectorAll('[data-movement-direction]').forEach(button => button.addEventListener('click', event => {
     const movementDirection = event.currentTarget.dataset.movementDirection;
@@ -911,14 +1039,7 @@ function bind() {
   }
   const factionInput = document.querySelector('#lr150-faction-file');
   if (factionInput) factionInput.onchange = event => readFactionFile(event.target.files?.[0]);
-  document.querySelectorAll('.lr150-ideal-input').forEach(input => {
-    input.addEventListener('change', editIdealReference);
-    input.addEventListener('keydown', event => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      void editIdealReference(event);
-    });
-  });
+  bindIdealInputs();
   document.querySelector('#lr150-history-select')?.addEventListener('change', event => {
     const h = readHistory().find(item => item.id === event.target.value);
     if (!h) return;
@@ -1045,20 +1166,30 @@ function render() {
   }
   const activeId = document.activeElement?.id || '';
   const activeStart = document.activeElement?.selectionStart;
-  window.GAO_LINEN_SOURCE_UPDATED_AT = state.cloudUpdatedAt || null;
-  window.GAO_LINEN_NEED_SNAPSHOT = state.rows.map(row => ({ produtoId: row.produtoId, produtoNome: row.produtoNome, calculoDisponivel:row.calculoDisponivel, pedidoReal: row.pedidoReal, estoqueUtil:row.estoqueUtil, estoqueGao:row.estoqueGao, trocaReferencia:row.trocaReferencia, metaTrocas:row.mediaDiaria>0&&row.trocaReferencia>0?Math.ceil(row.mediaDiaria*row.trocaReferencia):null, coverageReady:state.coverageReady, necessidade:row.compraSugerida, pendingTracking:factionQuantityFor(row,state.trackingMap), pendingServiceOrders:factionQuantityFor(row,state.serviceOrderMap), needWithoutTracking:Math.max(0,Number(row.compraSugerida||0)-factionQuantityFor(row,state.trackingMap)), asOf: state.asOf }));
+  const report = currentClientReport();
+  const scopedRows = report ? dimensionByClient(report.rows, idealReferences) : [];
+  const mapRows = decisionPreferences
+    ? scopedRows.filter(row => !decisionPreferences.references.has(row.product)) : [];
+  const eligible = scopedRows.filter(row => row.group === 'pool' && row.exclusive && !row.pendingStock && row.gap !== null).map(row => ({
+    produtoId: row.product, produtoNome: row.name, mediaDiaria: row.daily, categoria: row.category,
+    estoqueUtil: row.stock, estoqueGao: row.depot, trocaReferencia: row.ideal, calculoDisponivel: true,
+    compraSugerida: row.gap, pedidoReal: row.gap
+  }));
+  const needs = report ? applyPendingProductionCoverage(eligible, state) : legacyHasClientRows() ? [] : state.rows;
+  window.GAO_LINEN_SOURCE_UPDATED_AT = report && report.as_of !== state.asOf ? null : state.cloudUpdatedAt || null;
+  window.GAO_LINEN_NEED_SNAPSHOT = needs.map(row => ({ produtoId: row.produtoId, produtoNome: row.produtoNome, calculoDisponivel:row.calculoDisponivel, pedidoReal: row.pedidoReal, estoqueUtil:row.estoqueUtil, estoqueGao:row.estoqueGao, trocaReferencia:row.trocaReferencia, metaTrocas:row.mediaDiaria>0&&row.trocaReferencia>0?Math.ceil(row.mediaDiaria*row.trocaReferencia):null, coverageReady:state.coverageReady, necessidade:row.compraSugerida, pendingTracking:factionQuantityFor(row,state.trackingMap), pendingServiceOrders:factionQuantityFor(row,state.serviceOrderMap), needWithoutTracking:Math.max(0,Number(row.compraSugerida||0)-factionQuantityFor(row,state.trackingMap)), asOf: report?.as_of || state.asOf }));
   const recordsOpen = shell.querySelector('#lr150-movement-records')?.open;
   // A focus refresh can run while the native file picker is open. Keep its
   // original input connected to the new view so the eventual change is handled.
   const fileInputs = [...shell.querySelectorAll('input[type="file"][id]')];
-  shell.innerHTML = panel();
+  shell.innerHTML = panel(mapRows);
   for (const input of fileInputs) {
     const replacement = shell.querySelector('#' + input.id);
     if (replacement) replacement.replaceWith(input);
   }
   if (recordsOpen && shell.querySelector('#lr150-movement-records')) shell.querySelector('#lr150-movement-records').open = true;
   mountTextileSubmenu(shell);
-  bind();
+  bind(mapRows);
   if (activeId.startsWith('lr150-')) {
     const active = document.getElementById(activeId);
     active?.focus();

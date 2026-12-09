@@ -382,7 +382,7 @@ export function classificationPartsFor(row) {
   return { categoriaOficial: 'Outros', subcategoriaTroca: ideal >= 9 ? 'Alto giro' : 'Normal' };
 }
 
-function exchangeReference(row, informedIdeal) {
+export function exchangeReference(row, informedIdeal) {
   const ideal = n(informedIdeal);
   if (ideal > 0) return ideal;
   const categoria = String(row.categoria || '').toUpperCase();

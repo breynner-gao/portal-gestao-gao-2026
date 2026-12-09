@@ -12,9 +12,9 @@ test('seleção de arquivo continua funcionando depois de uma atualização da t
   const heading={querySelector:()=>({})};
   const host={querySelector:()=>heading};
   const document={activeElement:{},querySelector:selector=>({'#gao-linen-risk-shell':shell,'.page-stack .data-panel':host,'#lr150-file':currentInput}[selector]||null),querySelectorAll:()=>[]};
-  const context={document,route:()=>true,state:{rows:[],baseRows:[]},br:String,dateBr:String,window:{},panel:()=>'',mountTextileSubmenu:()=>{},hideLegacyDimensioningForm:()=>{},readRfidFile:()=>reads++,syncSharedSnapshot:()=>{}};
+  const context={document,route:()=>true,state:{rows:[],baseRows:[]},br:String,dateBr:String,window:{},currentClientReport:()=>null,legacyHasClientRows:()=>false,decisionPreferences:null,panel:()=>'',mountTextileSubmenu:()=>{},hideLegacyDimensioningForm:()=>{},readRfidFile:()=>reads++,syncSharedSnapshot:()=>{}};
   const render=source.slice(source.indexOf('function render() {'),source.indexOf('async function mount()'));
-  const bind=source.slice(source.indexOf('function bind() {'),source.indexOf('function hideLegacyDimensioningForm'));
+  const bind=source.slice(source.indexOf('function bindIdealInputs() {'),source.indexOf('function hideLegacyDimensioningForm'));
   const api=runInNewContext(render+bind+';({render,bind})',context);
   api.bind();
   const pickerInput=currentInput;
@@ -39,7 +39,7 @@ test('base local recém-importada não é substituída pela consulta de foco ain
 
 test('consulta já iniciada não apaga uma importação concluída enquanto aguardava a rede',async()=>{
   let finish;
-  const context={state:{loaded:true,fileName:'antiga.xlsx'},rfidRevision:0,readCurrent:()=>null,cloudContext:async()=>({canWrite:true,organizationId:'gao'}),idealRevision:0,idealSaving:false,loadSharedSnapshot:()=>new Promise(resolve=>finish=resolve),readIdealReferences:async()=>new Map()};
+  const context={state:{loaded:true,fileName:'antiga.xlsx'},rfidRevision:0,readCurrent:()=>null,cloudContext:async()=>({canWrite:true,organizationId:'gao'}),idealRevision:0,idealSaving:false,loadSharedSnapshot:()=>new Promise(resolve=>finish=resolve),readIdealReferences:async()=>new Map(),clientSnapshotRequest:async()=>null};
   const loadSource=source.slice(source.indexOf('async function load(force'),source.indexOf('function summary()'));
   const api=runInNewContext(loadSource+';({load})',context);
   const pending=api.load(true);
