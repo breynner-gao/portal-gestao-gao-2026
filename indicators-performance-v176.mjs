@@ -1,4 +1,4 @@
-import { mountQualityPeople } from './quality-people-v1.mjs?v=1';
+import { mountQualityPeople } from './quality-people-v1.mjs?v=2';
 
 export const performanceRoutes = {
   // O Portal usa navegação por hash; a rota em pathname é interceptada
