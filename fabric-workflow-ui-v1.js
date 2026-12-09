@@ -94,6 +94,7 @@ async function init(){
  state.canReserveFaction=state.canOperateFaction&&!state.canViewInventory&&
   await rpc('fabric_user_has_permission',{p_organization_id:state.org,p_permission_code:'textiles.production.reserve'}).catch(()=>false);
  state.canManagePurchases=await rpc('fabric_user_has_permission',{p_organization_id:state.org,p_permission_code:'textiles.inventory.manage'}).catch(()=>false);
+ state.canEnterInvoice=await rpc('fabric_user_has_permission',{p_organization_id:state.org,p_permission_code:'textiles.inventory.receive'}).catch(()=>false);
  await reload();
 }
 async function reload(){
@@ -262,7 +263,10 @@ function overviewView(){
 }
 function render(){
  const host=document.querySelector('#gao-fabric-flow');if(!host)return;host.hidden=!state.mode;
- if(state.canViewInventory===false&&state.canOperateFaction){state.tab='faction-desk';state.mode=true;host.hidden=false;}
+ if(state.canViewInventory===false&&state.canOperateFaction){
+  if(!(state.tab==='receipt'&&state.canEnterInvoice))state.tab='faction-desk';
+  state.mode=true;host.hidden=false;
+ }
  const formerPurchases=host.querySelector('.fw-purchase-orders');
  const previousPurchaseStage=formerPurchases?.dataset.purchaseStage;
  const purchaseSearch=formerPurchases?.querySelector('[data-fw-purchase-search]')?.value;
@@ -274,7 +278,7 @@ function render(){
   catalog:[['recipes','Fichas técnicas'],['suppliers','Fornecedores']]
  };
  const quickLinks=(shortcuts[state.tab]||[]).map(([id,label])=>'<button type="button" data-fw-tab="'+id+'">'+label+'</button>').join('');
- const body=state.tab==='overview'?overviewView():state.tab==='faction-desk'?factionWorkflow.view():state.tab==='workbook'?workbookImport.view():state.tab==='buying'?buying.view():state.tab==='material-need'?materialCoverageView():state.tab==='production'||state.tab==='demand'?demandView()+productionView()+trackingView():['stock','purchases','receipt','lots'].includes(state.tab)?(state.tab==='stock'?factionStockPosition():'')+stockPanels(state.tab):state.tab==='suppliers'?stockPanels('suppliers'):state.tab==='catalog'?forecastProductMatrix()+standardsManagementView()+'<details class="fw-panel"><summary>Referências comerciais e códigos de NF</summary>'+stockPanels('catalog')+'</details>'+recipeView():state.tab==='quality'?qualityView():state.tab==='recipes'?recipeView():costView();
+ const body=state.tab==='receipt'&&state.canEnterInvoice&&!state.canManagePurchases?factionInvoiceEntry():state.tab==='overview'?overviewView():state.tab==='faction-desk'?factionWorkflow.view():state.tab==='workbook'?workbookImport.view():state.tab==='buying'?buying.view():state.tab==='material-need'?materialCoverageView():state.tab==='production'||state.tab==='demand'?demandView()+productionView()+trackingView():['stock','purchases','receipt','lots'].includes(state.tab)?(state.tab==='stock'?factionStockPosition():'')+stockPanels(state.tab):state.tab==='suppliers'?stockPanels('suppliers'):state.tab==='catalog'?forecastProductMatrix()+standardsManagementView()+'<details class="fw-panel"><summary>Referências comerciais e códigos de NF</summary>'+stockPanels('catalog')+'</details>'+recipeView():state.tab==='quality'?qualityView():state.tab==='recipes'?recipeView():costView();
  host.innerHTML='<section class="fw-shell"><header class="fw-head"><div><small>ENXOVAL • PRODUÇÃO TÊXTIL</small><h2>'+esc(({overview:'Gestão de Tecidos e Produção de Enxoval',buying:'Necessidades','material-need':'Necessidade de compra de tecido',stock:'Estoque de tecidos',purchases:'Pedidos de compra',receipt:'Receber nota fiscal',lots:'Lotes recebidos',catalog:'Padronização de produtos',suppliers:'Fornecedores',quality:'Qualidade de tecidos',production:'Produção e facção',cost:'Custos e orçamento',workbook:'Gestão de Tecidos e Produção de Enxoval','faction-desk':'Portal da facção'})[state.tab]||'Produção têxtil')+'</h2><p>'+esc(({overview:'Planejamento, compras, estoque e ordens da facção.',buying:'Necessidade, estoque, corte/facção e compras no mesmo lugar.','material-need':'Quanto tecido falta comprar, em metros, descontando estoque e compras a receber.',stock:'Saldo disponível e reservado de cada tecido.',purchases:'Pedidos em andamento, entregas previstas e histórico.',receipt:'Importe o XML ou registre o material recebido.',lots:'Consulte os lotes e a avaliação por nota fiscal.'})[state.tab]||'Demanda ligada a estoque, produção e custo real.')+'</p></div><div class="fw-tabs">'+(state.tab==='overview'||state.canViewInventory===false?'':'<button type="button" data-fw-back>← Voltar</button>')+'<button type="button" data-fw-refresh>Atualizar dados</button></div></header>'+(state.error?'<div class="fw-error">'+esc(state.error)+'</div>':'')+(state.busy?'<div class="fw-note">Salvando no banco…</div>':'')+(state.notice?'<div class="fw-note" role="status">'+esc(state.notice)+'</div>':'')+(quickLinks?'<div class="fw-tabs" aria-label="Atalhos do módulo">'+quickLinks+'</div>':'')+body+'</section>';
  for(const d of host.querySelectorAll('details[data-fw-detail-key]'))if(expanded.includes(d.dataset.fwDetailKey))d.open=true;
  const purchasePanel=host.querySelector('.fw-purchase-orders');
@@ -1416,6 +1420,21 @@ function rememberScreen(){
  screenHistory.push({mode:state.mode,tab:state.tab,dimension:dimensionScreen,lot:state.qualityLot,invoice:state.qualityInvoice});
 }
 function changeWorkflowScreen(tab,lot=null,invoice=state.qualityInvoice){
+ if(tab==='receipt'&&state.canEnterInvoice&&!state.canManagePurchases){
+  state.invoiceCatalog=null;
+  state.invoiceNotice='';
+  state.invoiceCatalogError='';
+  const organization=state.org;
+  rpc('faction_receipt_catalog',{p_org:organization}).then(rows=>{
+   if(state.org!==organization)return;
+   state.invoiceCatalog=rows;
+   if(state.tab==='receipt')render();
+  }).catch(error=>{
+   if(state.org!==organization)return;
+   state.invoiceCatalogError=error.message||'Catálogo indisponível.';
+   if(state.tab==='receipt')render();
+  });
+ }
  if(!state.mode||state.tab!==tab||state.qualityLot!==lot)rememberScreen();
  state.tab=tab;state.qualityLot=lot;state.qualityInvoice=invoice;
  setFlowMode(true);
@@ -1619,7 +1638,7 @@ document.addEventListener('change',event=>{
  updateSupplierSelection(dialog);
 });
 document.addEventListener('change',e=>{if(e.target.matches('[data-fw-budget-month]')&&e.target.value){state.budgetMonth=e.target.value;render();document.querySelector('[data-fw-budget-month]')?.focus();}});
-document.addEventListener('submit',async e=>{const form=e.target.closest('[data-fw-form]');if(!form)return;e.preventDefault();const standardDialog=form.closest('[data-fw-standard-dialog]');if(standardDialog){if(standardDialog.dataset.saving==='true')return;standardDialog.dataset.saving='true';const buttons=[...standardDialog.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);try{await submit(form);await reload();render();const supplierId=standardDialog.dataset.fwSupplierEditor;standardDialog.close();standardDialog.remove();if(supplierId){for(const list of document.querySelectorAll('[data-fw-buy-dialog] [data-fw-supplier-list]'))list.outerHTML=supplierListView();openStandardWindow('supplier',supplierId);}}catch(err){const box=standardDialog.querySelector('[data-fw-standard-error]');box.textContent=err.message||String(err);box.hidden=false;}finally{standardDialog.dataset.saving='false';buttons.forEach(b=>b.disabled=false);}return;}if(form.closest('[data-fw-recipe-dialog]')){await saveRecipeDialog(form);return;}await run(async()=>{if(form.dataset.fwForm==='qualityBatch')await saveQualityBatch(form);else await submit(form);form.reset();await reload()})});
+document.addEventListener('submit',async e=>{const form=e.target.closest('[data-fw-form]');if(!form)return;e.preventDefault();if(form.dataset.fwForm==='factionInvoice'){await saveFactionInvoice(form);return;}const standardDialog=form.closest('[data-fw-standard-dialog]');if(standardDialog){if(standardDialog.dataset.saving==='true')return;standardDialog.dataset.saving='true';const buttons=[...standardDialog.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);try{await submit(form);await reload();render();const supplierId=standardDialog.dataset.fwSupplierEditor;standardDialog.close();standardDialog.remove();if(supplierId){for(const list of document.querySelectorAll('[data-fw-buy-dialog] [data-fw-supplier-list]'))list.outerHTML=supplierListView();openStandardWindow('supplier',supplierId);}}catch(err){const box=standardDialog.querySelector('[data-fw-standard-error]');box.textContent=err.message||String(err);box.hidden=false;}finally{standardDialog.dataset.saving='false';buttons.forEach(b=>b.disabled=false);}return;}if(form.closest('[data-fw-recipe-dialog]')){await saveRecipeDialog(form);return;}await run(async()=>{if(form.dataset.fwForm==='qualityBatch')await saveQualityBatch(form);else await submit(form);form.reset();await reload()})});
 async function syncOrderStatuses(){for(const o of state.orders.filter(x=>['ABERTA','PARCIAL','ENVIADA'].includes(x.status))){const items=state.items.filter(i=>i.order_id===o.id);if(!items.length)continue;const done=items.every(i=>orderStats(i).accepted+orderStats(i).rejected>=n(i.ordered_pieces));const any=items.some(i=>orderStats(i).accepted+orderStats(i).rejected>0);const sent=items.some(i=>orderStats(i).issued>0);const status=done?'CONCLUIDA':any?'PARCIAL':sent?'ENVIADA':'ABERTA';if(status!==o.status){const updated_at=new Date().toISOString();await api('/rest/v1/fabric_production_orders?id=eq.'+o.id,{method:'PATCH',body:JSON.stringify({status,updated_at})});Object.assign(o,{status,updated_at});}}}
 async function run(fn){if(state.busy)return;state.busy=true;state.error='';render();try{await fn();await reload();await syncOrderStatuses()}catch(err){state.error=err.message||String(err)}finally{state.busy=false;render();window.dispatchEvent(new Event('gao-production-updated'))}}
 function mount(){
@@ -1733,6 +1752,38 @@ function factionOpeningView(){
   '<p>Vincule cada linha a um tecido homologado para disponibilizar a metragem contada. Os recebimentos posteriores e os movimentos de corte compõem o saldo atual.</p>'+
   '<div class="fw-table-scroll"><table><thead><tr><th>Tecido contado</th><th>Fornecedor ou marca</th><th>Saldo de abertura</th><th>Vínculo</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
 }
+function factionInvoiceEntry(){
+ const rows=state.invoiceCatalog;
+ const notice=state.invoiceNotice?'<p role="status">'+esc(state.invoiceNotice)+'</p>':'';
+ if(!rows)return '<div class="fw-panel"><p role="status">'+esc(state.invoiceCatalogError||'Carregando tecidos homologados…')+'</p>'+
+  (state.invoiceCatalogError?'<button type="button" data-fw-tab="receipt">Tentar novamente</button>':'')+'</div>';
+ if(!rows.length)return '<div class="fw-panel"><p>Nenhum tecido homologado com fornecedor cadastrado.</p></div>';
+ return '<div class="fw-panel"><h3>Entrada de tecido por nota fiscal</h3>'+notice+
+  '<p>O lote fica pendente de inspeção da Qualidade.</p><form data-fw-form="factionInvoice">'+
+  '<label class="fw-field">Tecido homologado<select name="fabric" required><option value="">Selecione</option>'+
+  rows.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.code+' · '+r.name+' · '+r.supplier)+'</option>').join('')+'</select></label>'+
+  '<label class="fw-field">Número da NF<input name="invoice" maxlength="80" required></label>'+
+  '<label class="fw-field">Lote<input name="lot" maxlength="120" required></label>'+
+  '<label class="fw-field">Quantidade recebida (m)<input type="number" name="meters" min="0.001" step="0.001" required></label>'+
+  '<label class="fw-field">Preço do tecido (R$/m)<input type="number" name="price" min="0" step="0.0001" required></label>'+
+  '<label class="fw-field">Data do recebimento<input type="date" name="received" required></label>'+
+  '<p data-fw-invoice-error role="alert"></p><button type="submit">Registrar entrada</button></form></div>';
+}
+
+async function saveFactionInvoice(form){
+ if(!state.canEnterInvoice||form.dataset.saving==='true')return;
+ const data=Object.fromEntries(new FormData(form));
+ const button=form.querySelector('button[type="submit"]'),error=form.querySelector('[data-fw-invoice-error]');
+ form.dataset.saving='true';button.disabled=true;error.textContent='';
+ try{
+  const created=await rpc('faction_intake_invoice',{p_org:state.org,p_fabric:data.fabric,p_invoice:data.invoice,
+   p_lot:data.lot,p_meters:data.meters,p_price:data.price,p_received:data.received});
+  state.invoiceNotice=created?'Recebimento registrado. Lote pendente de inspeção.':'Esta nota e lote já foram registrados.';
+  if(state.tab==='receipt')render();
+ }catch(err){error.textContent=err.message||'Não foi possível registrar a entrada.';}
+ finally{form.dataset.saving='false';button.disabled=false;}
+}
+
 function factionAvailableStock(){
  if(!state.loaded)return '<p role="status">Carregando estoque de tecidos…</p>';
  if(state.factionStockError||(!state.factionStock&&state.factionCountsError))
@@ -1748,7 +1799,7 @@ function factionAvailableStock(){
  const current=latest?factionStockPosition(latest.lines.map(row=>({...row,source_key:latest.id,reported_on:latest.counted_on})),false,true):
   state.factionStock?factionStockPosition(state.factionStock.counts,false):factionStockPosition();
  return (state.canOperateFaction&&!state.factionInventoryError?'<div class="fw-tabs"><button type="button" data-faction-action="inventory">Lançar inventário</button></div>':'')+
-  (state.canManagePurchases?'<div class="fw-tabs"><button type="button" data-fw-tab="receipt">Receber nota fiscal de tecido</button></div>':'')+
+  (state.canManagePurchases||state.canEnterInvoice?'<div class="fw-tabs"><button type="button" data-fw-tab="receipt">Receber nota fiscal de tecido</button></div>':'')+
   current+factionOpeningView()+lotsView+factionInventoryHistory();
 }
 const factionWorkflow=createFactionWorkflow({state,esc,n,br,liveBalances:()=>liveBalances('cut'),historicalBalances:()=>liveBalances('confirm'),factionOpeningInventory,fabricMatches,internalName,physicalFactionMeters,orderStats,demandView,factionDesk,factionAvailableStock,factionInventoryForm,render,run,rpc,reload,reloadReservations:reloadFactionReservations,uid,supplierOptionList,openFabricPurchaseDraft,submit,returnForm,syncOrderStatuses});
