@@ -22,7 +22,7 @@ function weekNo(date){const d=new Date(date+'T12:00:00'),jan=new Date(d.getFullY
 function saveEntry(x){const st=state();st.entries=Array.isArray(st.entries)?st.entries:[];st.entries.push({...x,id:stableId(x,st.entries.length),savedAt:x.savedAt||new Date().toISOString(),week:x.week||weekNo(x.date)});st.updatedAt=new Date().toISOString();localStorage.setItem(STORE,JSON.stringify(st))}
 function wasteState(){try{const s=JSON.parse(localStorage.getItem(WASTE_STORE)||'{}');return {entries:Array.isArray(s.entries)?s.entries:[],deleted:Array.isArray(s.deleted)?s.deleted:[],updatedAt:s.updatedAt||''}}catch{return {entries:[],deleted:[],updatedAt:''}}}
 function wasteRows(){const s=wasteState();return s.entries.filter(x=>!s.deleted.includes(x.id)).map(x=>wasteCalc(x)).sort((a,b)=>String(a.date).localeCompare(String(b.date)))}
-function wasteCalc(x){const kg=n(x.wasteKg),price=n(x.contractedPrice),billed=n(x.billedValue),washed=n(x.washedKg),expected=kg*price;return {...x,wasteKg:kg,contractedPrice:price,billedValue:billed,washedKg:washed,calculatedValue:expected,difference:billed-expected,costPerWashedKg:washed?billed/washed:null,percentTriaged:n(x.totalSorted)?kg/n(x.totalSorted):null}}
+function wasteCalc(x){const kg=n(x.wasteKg),price=n(x.contractedPrice),billed=n(x.billedValue),washed=n(x.washedKg),expected=kg*price;return {...x,wasteKg:kg,contractedPrice:price,billedValue:billed,washedKg:washed,calculatedValue:expected,billingInputsReady:price>0&&x.billedValue!=null&&String(x.billedValue).trim()!=='',difference:billed-expected,costPerWashedKg:washed?billed/washed:null,percentTriaged:n(x.totalSorted)?kg/n(x.totalSorted):null}}
 function saveWaste(x){const s=wasteState();s.entries.push({...x,id:x.id||crypto.randomUUID?.()||`waste-${Date.now()}-${s.entries.length}`,savedAt:x.savedAt||new Date().toISOString()});s.updatedAt=new Date().toISOString();localStorage.setItem(WASTE_STORE,JSON.stringify(s))}
 function updateWaste(id,x){const s=wasteState();s.entries=s.entries.map(r=>r.id===id?{...r,...x,id}:r);s.updatedAt=new Date().toISOString();localStorage.setItem(WASTE_STORE,JSON.stringify(s))}
 function deleteWaste(id){const s=wasteState();if(!s.deleted.includes(id))s.deleted.push(id);s.updatedAt=new Date().toISOString();localStorage.setItem(WASTE_STORE,JSON.stringify(s))}
@@ -243,7 +243,23 @@ function wasteLaunch(editId){
   <div class="waste-actions"><button class="waste-btn" data-waste-cancel>${r?'Cancelar':'Voltar'}</button>
   <button class="waste-btn waste-primary" id="waste-save">${r?'Salvar alterações':'Salvar lançamento'}</button></div></div>`;
 }
-function wasteHistory(){const rows=wasteRows().slice().reverse();return `${wasteTabs('hist')}<div class="waste-card"><div class="waste-ey">HISTÓRICO E AUDITORIA</div><h2>Coletas de resíduos</h2><div style="overflow:auto"><table class="waste-table"><thead><tr><th>Data</th><th>Empresa</th><th>Kg lixo</th><th>Kg triagem</th><th>Kg Forms</th><th>Kg MTR</th><th>Kg comprovante</th><th>Preço/kg</th><th>Calculado</th><th>Cobrado</th><th>Diferença</th><th>Faturamento</th><th>Ambiental</th><th>Protocolo</th><th>Ações</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${String(r.date||'').split('-').reverse().join('/')}</td><td>${esc(r.company)}</td><td>${fmt(r.wasteKg)}</td><td>${fmt(r.totalSorted)}</td>${['formsKg','manifestKg','documentKg'].map(key=>`<td>${r[key]==null||r[key]===''?'—':fmt(n(r[key]))}</td>`).join('')}<td>R$ ${fmt(r.contractedPrice,4)}</td><td>R$ ${fmt(r.calculatedValue)}</td><td>R$ ${fmt(r.billedValue)}</td><td class="${Math.abs(r.difference)>0.01?'waste-bad':'waste-ok'}">R$ ${fmt(r.difference)}</td><td><span class="waste-status ${r.billingStatus==='VALIDADO'?'waste-ok':r.billingStatus==='DIVERGENTE'?'waste-bad':''}">${esc(r.billingStatus||'PENDENTE')}</span></td><td><span class="waste-status ${r.environmentStatus==='COMPROVADO'?'waste-ok':r.environmentStatus==='DIVERGENTE'?'waste-bad':''}">${esc(r.environmentStatus||'NÃO LANÇADO')}</span></td><td>${esc(r.environmentProtocol||'—')}</td><td>${r.mtrAttachment?.path?`<button class="waste-btn" data-waste-mtr="${esc(r.id)}">PDF do MTR</button>`:''}${r.attachment?.path?`<button class="waste-btn" data-waste-doc="${esc(r.id)}">Comprovante</button>`:''}<button class="waste-btn" data-waste-edit="${esc(r.id)}">Editar</button><button class="waste-btn" data-waste-del="${esc(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="15">Nenhuma coleta de lixo lançada.</td></tr>'}</tbody></table></div></div>`}
+function wasteHistory(){
+const rows=wasteRows().slice().reverse();
+const collectedCompanies=[...new Set([...wasteDefaultCompanies,...rows.map(row=>String(row.company||'').trim().toUpperCase().replace(/^INDICOM$/,'INDCOM')).filter(Boolean)])];
+return `${wasteTabs('hist')}<div class="waste-card"><div class="waste-ey">HISTÓRICO E AUDITORIA</div><h2>Coletas de resíduos</h2>
+<form class="waste-form" data-waste-history-filters>
+  <label>Mês<input type="month" name="month"></label>
+  <label>Coletora<select name="company"><option value="">Todas</option>${collectedCompanies.map(company=>`<option value="${esc(company)}">${esc(company)}</option>`).join('')}</select></label>
+  <label>Buscar protocolo ou data<input type="search" name="search"></label>
+</form>
+<p class="waste-sub" data-waste-history-total role="status"></p>
+<section class="waste-section">
+  <h3>Conferir pesos da Indicom em lote</h3>
+  <label>Selecionar pré-nota (PDF)<input type="file" accept=".pdf,application/pdf" data-waste-pre-note></label>
+  <p class="waste-sub" data-waste-pre-note-message role="status">Compare data e peso com as coletas já lançadas.</p>
+  <div data-waste-pre-note-results></div>
+</section>
+<div style="overflow:auto"><table class="waste-table"><thead><tr><th>Data</th><th>Empresa</th><th>Kg lixo</th><th>Kg triagem</th><th>Kg Forms</th><th>Kg MTR</th><th>Kg comprovante</th><th>Preço/kg</th><th>Calculado</th><th>Cobrado</th><th>Diferença</th><th>Faturamento</th><th>Ambiental</th><th>Protocolo</th><th>Ações</th></tr></thead><tbody>${rows.map(r=>`<tr data-waste-history-id="${esc(r.id)}"><td>${String(r.date||'').split('-').reverse().join('/')}</td><td>${esc(r.company)}</td><td>${fmt(r.wasteKg)}</td><td>${fmt(r.totalSorted)}</td>${['formsKg','manifestKg','documentKg'].map(key=>`<td>${r[key]==null||r[key]===''?'—':fmt(n(r[key]))}</td>`).join('')}<td>R$ ${fmt(r.contractedPrice,4)}</td><td>R$ ${fmt(r.calculatedValue)}</td><td>R$ ${fmt(r.billedValue)}</td><td class="${r.billingInputsReady?(Math.abs(r.difference)>0.01?'waste-bad':'waste-ok'):''}">${r.billingInputsReady?'R$ '+fmt(r.difference):'—'}</td><td><span class="waste-status ${r.billingStatus==='VALIDADO'?'waste-ok':r.billingStatus==='DIVERGENTE'?'waste-bad':''}">${esc(r.billingStatus||'PENDENTE')}</span></td><td><span class="waste-status ${r.environmentStatus==='COMPROVADO'?'waste-ok':r.environmentStatus==='DIVERGENTE'?'waste-bad':''}">${esc(r.environmentStatus||'NÃO LANÇADO')}</span></td><td>${esc(r.environmentProtocol||'—')} <small class="waste-status waste-ok" data-waste-weight-review></small></td><td>${r.mtrAttachment?.path?`<button class="waste-btn" data-waste-mtr="${esc(r.id)}">PDF do MTR</button>`:''}${r.attachment?.path?`<button class="waste-btn" data-waste-doc="${esc(r.id)}">Comprovante</button>`:''}<button class="waste-btn" data-waste-edit="${esc(r.id)}">Editar</button><button class="waste-btn" data-waste-del="${esc(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="15">Nenhuma coleta de lixo lançada.</td></tr>'}</tbody></table></div></div>`}
 function bindWasteLaunch(root,editId){
   const original=editId?wasteRows().find(row=>row.id===editId):null;
   const ids=['date','company','responsible','invoice','wasteKg','totalSorted','formsKg','manifestKg','documentKg','washedKg',
@@ -337,6 +353,17 @@ function bindWasteLaunch(root,editId){
   };
 }
 function bindWasteHistory(root){
+const filters=root.querySelector('[data-waste-history-filters]');
+void import('/waste-collection-review-v1.mjs?v=1').then(({mountCollectionReview,recordWeightReviews})=>{
+  if(!filters?.isConnected)return;
+  mountCollectionReview(root,{
+    getRows:wasteRows,
+    saveReviews:(lines,ids,file)=>window.GAO_CHEM_REVIEW_WASTE((state,actor,when)=>recordWeightReviews(state,lines,ids,file,actor,when))
+  });
+}).catch(()=>{
+  if(filters?.isConnected)root.querySelector('[data-waste-pre-note-message]').textContent='A conferência não carregou. Atualize a página para tentar novamente.';
+});
+
 root.querySelectorAll('[data-waste-doc],[data-waste-mtr]').forEach(button=>button.onclick=async()=>{
   const isMtr=!!button.dataset.wasteMtr;
   const row=wasteRows().find(row=>row.id===(isMtr?button.dataset.wasteMtr:button.dataset.wasteDoc));

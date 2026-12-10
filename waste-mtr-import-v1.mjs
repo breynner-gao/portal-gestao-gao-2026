@@ -58,7 +58,7 @@ export function parseMtrPages(pages){
     weight:sumManifestWeight(pages)
   };
 }
-export async function readMtr(file,pdfLibrary){
+export async function readWastePdfPages(file,pdfLibrary){
   if(file.size>40000000) throw Error('O PDF deve ter até 40 MB.');
   const pdf=pdfLibrary??await import(pdfBase+'pdf.mjs');
   if(!pdfLibrary) pdf.GlobalWorkerOptions.workerSrc=pdfBase+'pdf.worker.mjs';
@@ -71,6 +71,10 @@ export async function readMtr(file,pdfLibrary){
       const page=await document.getPage(number);
       pages.push(linesFromItems((await page.getTextContent()).items));
     }
-    return parseMtrPages(pages);
+    return pages;
   }finally{await task.destroy();}
+}
+
+export async function readMtr(file,pdfLibrary){
+  return parseMtrPages(await readWastePdfPages(file,pdfLibrary));
 }

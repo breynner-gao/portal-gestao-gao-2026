@@ -102,5 +102,33 @@ window.GAO_CHEM_SAVE_INVENTORY=async(state)=>{
  rawSet.call(localStorage,INVENTORY,value);
  backup(INVENTORY,value,'latest');
 };
+window.GAO_CHEM_REVIEW_WASTE=async review=>{
+ await bootPromise;
+ if(!window.GAO_CHEM_DB_READY||!token()) throw Error('Histórico ainda sem conexão com o portal.');
+ await queue;
+ const endpoint=SB+'/rest/v1/chemical_portal_state?state_key=eq.'+WASTE;
+ const response=await fetch(endpoint+'&select=payload,updated_at',{headers:headers(),cache:'no-store'});
+ if(!response.ok) throw Error('Não foi possível consultar o Histórico de resíduos.');
+ const [record]=await response.json();
+ if(!record?.updated_at||!Array.isArray(record.payload?.entries)) throw Error('Histórico de resíduos indisponível.');
+ const actor=window.GAO_AUTH_SESSION?.user?.id||(await window.GAO_AUTH_READY)?.user?.id;
+ if(!actor) throw Error('Entre no portal para confirmar a conferência.');
+ const updatedAt=new Date().toISOString();
+ const reviewed=review(record.payload,actor,updatedAt);
+ const saved=await fetch(endpoint+'&updated_at=eq.'+encodeURIComponent(record.updated_at),{
+  method:'PATCH',headers:headers({Prefer:'return=representation'}),
+  body:JSON.stringify({payload:{...reviewed,updatedAt},updated_at:updatedAt})
+ });
+ if(!saved.ok) throw Error('Não foi possível salvar a conferência. Confira seu acesso ao Histórico.');
+ if(!(await saved.json()).length) throw Error('O Histórico mudou. Atualize a tela e tente novamente.');
+ const local=parse(rawGet.call(localStorage,WASTE))||{};
+ const remoteReviews=new Map(reviewed.entries.map(row=>[row.id,row.weightReview]));
+ const joined=mergeWaste(reviewed,local);
+ joined.entries=joined.entries.map(row=>{
+  const review=remoteReviews.get(row.id);
+  return review&&(!row.weightReview||row.weightReview.reviewedAt<review.reviewedAt)?{...row,weightReview:review}:row;
+ });
+ rawSet.call(localStorage,WASTE,JSON.stringify(joined));
+};
 bootPromise=boot();
 })();
