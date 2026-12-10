@@ -43,7 +43,7 @@ test('mostra saldo por local como pendente quando pool e dedicado compartilham a
   assert.equal(pool.exchangeDepot, 5);
   pool.inProgress = 120;
   const html = clientDimensionTable(rows, 'pool', '123');
-  assert.match(html, /Em andamento<\/b>120 pç<small>Total da referência · carteira a confirmar/);
+  assert.match(html, /Programado \/ em andamento<\/b>120 pç<small>Total da referência · carteira a confirmar/);
   assert.match(html, /Cliente \+ área crítica<\/b>10<small>Com saldo a alocar/);
   assert.match(html, /Mercado<\/b>2<small>Com saldo a alocar/);
   assert.match(html, /Depósito GAO<\/b>5<small>Com saldo a alocar/);
@@ -68,4 +68,15 @@ test('marca apenas o local divergente, preserva os valores apurados e indica cos
   assert.match(html, /Depósito GAO<\/b>—<small>Divergente/);
   assert.match(html, /Área crítica<\/b>80 pç/);
   assert.match(html, /Costura<\/b>—/);
+});
+
+test('mostra a faixa do pedido quando há programação e estoque sem carteira confirmada', () => {
+  const row = {...dimensionByClient(normalizeClientReport([record('4', '2579', 10, 20)]))[0],
+    gap: 15420, pendingStock: true, central: 11455, inProgress: 3120
+  };
+  const render = updates => clientDimensionTable([{...row, ...updates}], 'pool', '2579');
+  assert.match(render({}), /Pedido após deduções<\/b>845 a 15\.420 pç/);
+  assert.match(render({inProgress: null}), /Pedido após deduções<\/b>Ordens a consultar/);
+  assert.match(render({central: null}), /Pedido após deduções<\/b>Estoque divergente/);
+  assert.match(render({netOrder: 845}), /Pedido após deduções<\/b>845 pç/);
 });

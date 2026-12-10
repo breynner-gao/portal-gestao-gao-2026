@@ -1,4 +1,4 @@
-import { isClientReport, normalizeClientReport, dimensionByClient, clientDimensionTable } from './linen-client-dimension-v1.mjs?v=3';
+import { isClientReport, normalizeClientReport, dimensionByClient, clientDimensionTable } from './linen-client-dimension-v1.mjs?v=4';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
 import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listDecisionItems, listMovementItems, parseDelimitedRows, sortOrderItems, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=232';
@@ -332,7 +332,7 @@ function clientDimensionPanel(report, rows) {
       <div class="lr150-legend"><b>Régua de trocas</b><span>Vermelho · até 6 completas</span><span>Amarelo · 7 completas</span><span>Verde · a partir de 8</span><span>A alocar · saldo da GAO com destinação pendente</span></div>
       <div data-client-dimension-results>${clientDimensionTable(rows, clientGroup, clientSearch)}</div>
       <p>Trocas = estoque útil ÷ média diária. Déficit físico = meta em peças − estoque útil, com mínimo zero e antes de ordens em andamento. O estoque útil soma cliente, área crítica, mercado, qualidade, desengoma, relave e depósito GAO. As trocas por local marcadas com saldo a alocar mostram a cobertura se todo aquele saldo for destinado à carteira. O total da carteira usa os saldos confirmados. Costura fica fora do cálculo.</p>
-      <p>A necessidade automática considera somente referências exclusivas do pool com saldo conciliado. Dedicados e referências compartilhadas são conferidos nesta tela.</p>
+      <p>O programado inclui o saldo das ordens ainda pendentes de corte ou entrega. A faixa de pedido indica cenários de alocação. A necessidade automática usa os valores conciliados das referências exclusivas do Pool.</p>
     ` : ''}</section>`;
 }
 

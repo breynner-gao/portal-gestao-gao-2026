@@ -99,6 +99,19 @@ const fmt = value => value == null ? '—' : Number(value).toLocaleString('pt-BR
 const pieces = value => value == null ? '—' : fmt(value) + ' pç';
 const card = (label, value, note = '', style = '') => `<span class="${style}"><b>${label}</b>${value}${note ? `<small>${note}</small>` : ''}</span>`;
 
+function orderDecision(row) {
+  const label = 'Pedido após deduções';
+  if (row.gap === null) return card(label, 'Sem média diária');
+  if (row.netOrder != null || row.gap === 0) return card(label, pieces(row.netOrder ?? 0));
+  if (row.inProgress == null) return card(label, 'Ordens a consultar');
+  if (row.pendingStock && row.central === null) return card(label, 'Estoque divergente');
+  const centralToAllocate = row.pendingStock ? row.central : 0;
+  const bestCase = Math.max(0, row.gap - centralToAllocate - row.inProgress);
+  if (bestCase === row.gap) return card(label, pieces(row.gap));
+  return card(label, fmt(bestCase) + ' a ' + pieces(row.gap),
+    'Estimativa · menor valor se todo o saldo a alocar e o programado forem desta carteira');
+}
+
 function clientDimensionRow(row) {
   const locationExchange = (label, ratio, location) => {
     const note = row.pendingStock && row.stockAtLocations[location] > 0 && ratio !== null ? 'Com saldo a alocar' : '';
@@ -134,9 +147,9 @@ function clientDimensionRow(row) {
     </div></td>
     <td><div class="lr150-decision">
       ${card('Meta em peças', pieces(row.target))}
-      ${card('Em andamento', row.inProgress == null ? 'A consultar' : pieces(row.inProgress), row.inProgress > 0 && row.netOrder == null ? 'Total da referência · carteira a confirmar' : '')}
+      ${card('Programado / em andamento', row.inProgress == null ? 'A consultar' : pieces(row.inProgress), row.inProgress > 0 && row.netOrder == null ? 'Total da referência · carteira a confirmar' : '')}
       <strong><b>Déficit físico</b>${row.gap === null ? 'Sem média diária' : row.pendingStock ? 'Até ' + pieces(row.gap) : pieces(row.gap)}</strong>
-      ${card('Pedido após deduções', row.netOrder == null ? 'A conferir' : pieces(row.netOrder))}
+      ${orderDecision(row)}
     </div></td>
   </tr>`;
 }
