@@ -77,6 +77,24 @@ export function forecastExpenses(periods,payments,billingTitles=[]){
   });
 }
 
+export function panelRowsWithIndcomDocuments(records, annual) {
+  const dates = new Map(records.map(row => [row.d, row]));
+  const manifests = new Map();
+  for (const [day,week,mtr,os,weight,status,file] of annual?.indicom ?? []) {
+    if (weight == null) continue;
+    if (!dates.has(day)) dates.set(day,{d:day,w:week,v:Array(8).fill(null)});
+    if (!manifests.has(day)) manifests.set(day,[]);
+    manifests.get(day).push([mtr,os,weight,file,status]);
+  }
+  return [...dates.values()].map(row => {
+    const pdf = manifests.get(row.d) ?? row.pdf ?? [];
+    const documentWeight = sumRecorded(pdf.map(item => item[2])) ?? row.v[6];
+    const v = row.v.slice();
+    v[6] = documentWeight;
+    return {...row,v,pdf};
+  }).sort((a,b) => a.d.localeCompare(b.d));
+}
+
 export function mountAudit(root,history,downloadDocument,loadSource,budgets=null,saveBudget){
   const {records:data,indcom_audit:indcomAudit,billing_titles:billingTitles,documents:attachmentNames}=history;
   const annual=attachmentNames.annual2026;
@@ -207,7 +225,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   const kg=x=>x===null?'—':nf.format(x/100);
   const date=s=>s.split('-').reverse().join('/');
   const monthName=s=>new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(s+'-01T12:00:00Z'));
-  const periodRows=[...new Map([...documented,...data].map(row=>[row.d,row])).values()].sort((a,b)=>a.d.localeCompare(b.d));
+  const periodRows=panelRowsWithIndcomDocuments(annual ? [...new Map([...data,...documented].map(row=>[row.d,row])).values()] : data,annual);
   const months=[...new Set(periodRows.map(r=>r.d.slice(0,7)))];
   const columns=['Triagem GAO','SEMAND INDCOM','SEMAND BIOREVERSE','SEMAND total','MTR cancelado','PDFs INDCOM','Documentos BIOREVERSE','Documentos total'];
   const visibleMetrics=[0,4,5,6,7,8,10,11];
@@ -236,7 +254,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const pdfTotal=p===null&&bp===null?null:(p||0)+(bp||0);
     return [t,null,null,null,si,sb,st,c,p,null,bp,pdfTotal];
   }
-  const inMonth=()=>data.filter(r=>el('month').value==='all'||r.d.startsWith(el('month').value));
+  const inMonth=()=>periodRows.filter(r=>el('month').value==='all'||r.d.startsWith(el('month').value));
   const interval=rows=>date(rows[0].d)+' a '+date(rows.at(-1).d);
   function refreshWeeks(){
     options(el('week'),[['all','Todas as semanas'],...group(periodRows.filter(row=>el('month').value==='all'||row.d.startsWith(el('month').value)),r=>r.w).map(([w,rs])=>[w,w+' · '+interval(rs)])]);
@@ -425,11 +443,12 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   function renderIndcom(){
     const month=el('month').value;
     const lines=indcomAudit.filter(([m])=>month==='all'||m===month).map(([m,est,doc,source,status])=>{
-      const v=values(data.filter(r=>r.d.startsWith(m)));
+      const v=values(periodRows.filter(r=>r.d.startsWith(m)));
       const diff=est===null||doc===null?null:est-doc;
       const sourceKey=m==='2026-10'?'indcomInvoice':m==='2026-11'?'workbook':'indcom';
       return [monthName(m)+(m==='2026-11'?' · parcial':''),evidence('indcomFinance',kg(est)),kg(doc),diff>0?'+'+kg(diff):kg(diff),
-        evidence(sourceKey,source),evidence('indcom',kg(v[8])),evidence('workbook',kg(v[4])),status];
+        evidence(sourceKey,source),evidence('indcom',kg(v[8])),evidence('workbook',kg(v[4])),
+        m==='2026-11' && v[8]!=null ? 'Peso documental: '+kg(v[8])+' kg. A apuração SEMAND segue parcial.' : status];
     });
     if(!lines.length){el('indcom').textContent='Sem conciliação INDCOM neste mês.';return}
     const body=table(el('indcom'),['Mês da coleta','Estimado pelo valor','Apurado','Diferença','Fonte da apuração','PDFs','SEMAND','Resultado'],lines);
@@ -766,7 +785,9 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       return cell;
     };
     const pdfs=()=>selected.flatMap(r=>[
-      ...r.pdf.map(([n,os,p,archive])=>[date(r.d),r.w,'INDCOM',archive?n+' · '+archive:evidence('indcom',n),os,kg(p)]),
+      ...r.pdf.map(([n,os,p,archive,status])=>[
+        date(r.d),r.w,'INDCOM',archive?[n,archive,status].filter(Boolean).join(' · '):evidence('indcom',n),os??'—',kg(p)
+      ]),
       ...(r.bio?[[date(r.d),r.w,'BIOREVERSE',bioEvidence(r),'—',kg(r.bio[1])]]:[])
     ]);
     el('cards').replaceChildren(...[0,6,8,10,11].map(i=>{
