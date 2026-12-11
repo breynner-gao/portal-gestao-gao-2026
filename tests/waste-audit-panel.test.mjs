@@ -72,3 +72,12 @@ test('estima as semanas mesmo quando o CRM ainda não forneceu os pesos', async 
   assert.equal(weeklyMtrCosts([...rows,{d:'2026-12-09',w:'2026-S50',crm_triage:[0,1000000]}],live,weekFor)[1].perKg,118521/2000000);
   assert.equal(weeklyMtrCosts(rows,live.slice(2),weekFor)[0].total,null);
 });
+
+test('exibe o peso parcial em kg nas barras quando falta denominador do CRM', async () => {
+  const {formatBarLabel}=await import('../waste-audit-chart-v1.mjs');
+  assert.equal(formatBarLabel(77300,0),'773 kg');
+  assert.equal(formatBarLabel(27190,null),'271,9 kg');
+  assert.equal(formatBarLabel(104490,undefined),'1.044,9 kg');
+  assert.match(formatBarLabel(36260,2000000),/^1,81/);
+  assert.equal(formatBarLabel(null,0),'—');
+});

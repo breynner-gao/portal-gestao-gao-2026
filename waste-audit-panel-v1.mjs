@@ -1,5 +1,5 @@
 import { collectionEvents, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=2';
-import { annualChartRows, mountWasteChart } from './waste-audit-chart-v1.mjs?v=10';
+import { annualChartRows, mountWasteChart } from './waste-audit-chart-v1.mjs?v=11';
 
 const references = {
   workbook:'Planilha de auditoria',

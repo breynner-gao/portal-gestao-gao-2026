@@ -15,8 +15,8 @@ const iso=date=>date.toISOString().slice(0,10);
 const shift=(date,n)=>{const result=new Date(date);result.setUTCDate(result.getUTCDate()+n);return result;};
 const formatKg=value=>value==null?'Sem registro':money.format(value/100)+' kg';
 
-const formatRate=(weight,base)=>weight!=null&&base>0?percent.format(weight/base):'—';
-const formatDetail=(weight,base)=>weight==null?formatKg(weight):formatKg(weight)+' ('+formatRate(weight,base)+')';
+export const formatBarLabel=(weight,base)=>weight==null?'—':base>0?percent.format(weight/base):formatKg(weight);
+const formatDetail=(weight,base)=>formatKg(weight)+(weight!=null&&base>0?' ('+formatBarLabel(weight,base)+')':'');
 
 function periodLabel(key,level){
   if(level==='month') return shortMonth.format(asDate(key+'-01'));
@@ -153,7 +153,7 @@ function draw(canvas,points,source){
       ctx.translate(barCenter(index,series),y(value)-5);
       ctx.rotate(-Math.PI/2);
       ctx.fillStyle=colors[series];
-      const label=formatRate(value,point.totalSorted);
+      const label=formatBarLabel(value,point.totalSorted);
       ctx.strokeText(label,0,0);
       ctx.fillText(label,0,0);
       ctx.restore();
@@ -169,7 +169,7 @@ export function mountWasteChart(root,records,annual,navigate){
   root.innerHTML=`<div class="wa-chart-head"><div><h3>Lixo triado e volume por coletora · kg</h3><p class="waste-sub" data-wa-chart-path></p></div>
     <label>Fonte <select data-wa-chart-source></select></label></div>
     <div class="wa-chart-legend"><span>INDCOM</span><span>BIOREVERSE</span><span class="wa-chart-total">Total das coletoras</span><span class="wa-chart-triage">Lixo triado</span><small>Linha tracejada · tendência</small></div>
-    <p class="waste-sub">Rótulos em % do peso total triado no CRM GAO no período. — indica base indisponível.</p>
+    <p class="waste-sub">Rótulos em % sobre a roupa triada no CRM. Quando falta a triagem, as barras mostram o peso registrado em kg. * indica período parcial.</p>
     <div data-wa-chart-content></div><div data-wa-chart-forecast></div>`;
   const get=name=>root.querySelector('[data-wa-chart-'+name+']');
   const sourceInput=get('source');
