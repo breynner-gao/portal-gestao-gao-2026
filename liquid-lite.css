@@ -163,3 +163,27 @@ body .gao-auth-gate .gao-auth-card button[type="submit"] {
 .gao-shell .wa-chart-projections small {display:block;margin-top:4px;color:var(--liquid-muted);}
 .gao-shell .wa-chart-projections strong {font-size:13px;}
 .gao-shell [data-wa-chart-forecast] h4 {margin:14px 0 4px;}
+
+.gao-shell .wa-quick-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:10px;}
+.gao-shell .wa-quick-card {display:grid;gap:7px;align-content:start;min-width:0;}
+.gao-shell .wa-quick-card h4 {margin:0;}
+.gao-shell .wa-quick-card small {line-height:1.4;}
+.gao-shell .wa-quick-grid button {min-height:40px;text-align:left;}
+.gao-shell .wa-quick-company {display:flex;flex-wrap:wrap;gap:6px;}
+.gao-shell .wa-chart-legend span[hidden] {display:none;}
+.gao-shell .wa-quick-card {display:flex;flex-direction:column;align-items:stretch;}
+.gao-shell .wa-quick-primary {margin-top:auto;}
+.gao-shell .wa-chart-axis {padding-inline:70px 18px;}
+.gao-shell .wa-chart-actions {inset:16px 18px 28px 70px;justify-items:center;}
+.gao-shell .wa-chart-actions button {width:min(100%,124px);min-width:0;}
+.gao-shell .wa-cost-point {display:grid;grid-template-columns:minmax(120px,1fr) minmax(80px,2fr) minmax(128px,1fr);align-items:center;gap:12px;width:100%;margin:0 0 6px;}
+.gao-shell .wa-cost-point small {display:block;font-weight:400;}
+.gao-shell .wa-cost-track {display:block;position:relative;height:12px;background:#28364a;border-radius:4px;}
+.gao-shell .wa-cost-track span {display:block;height:100%;border-radius:4px;background:#54d9b1;}
+.gao-shell .wa-cost-track span.wa-cost-over {background:#f7c66a;}
+.gao-shell .wa-cost-track i {position:absolute;top:-4px;bottom:-4px;border-left:2px dashed #f8f3ff;}
+@media(max-width:600px) {
+  .gao-shell .wa-cost-point {grid-template-columns:minmax(0,1fr) auto;}
+  .gao-shell .wa-cost-track {grid-column:1/-1;grid-row:2;}
+}
+.gao-shell .wa-chart-with-cost canvas {height:352px;}

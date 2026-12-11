@@ -1,5 +1,8 @@
 const companies=['INDCOM','BIOREVERSE'];
 const colors=['#79baff','#54d9b1','#bc9cff','#f7c66a'];
+const costColor='#ff9bb9';
+const costNumber=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+export const formatWasteCostCents=(cost,unit='¢/kg')=>cost==null?'Sem base':costNumber.format(cost*100)+' '+unit;
 const sources={
   triage:{label:'GAO · triagem de resíduos',indices:[]},
   semand:{label:'SEMAND · peso considerado',indices:[3,4]},
@@ -58,7 +61,8 @@ export function seriesFor(records,source,level){
     const values=source==='triage'?[[],[]]:sources[source].indices.map((index,company)=>rows.map(r=>source==='pdf'&&r.documentWeights?r.documentWeights[company]:index===10?r.bio?.[1]??null:r.v[index]));
     const triage=rows.map(row=>row.v[0]).filter(value=>value!==null);
     return {
-      totalSorted:rows.reduce((sum,row)=>sum+(row.crm_triage?.[1]??0),0),
+      totalSorted:rows.some(row=>row.crm_triage?.[1]!=null)
+        ?rows.reduce((sum,row)=>sum+(row.crm_triage?.[1]??0),0):null,
       triaged:triage.length?triage.reduce((sum,value)=>sum+value,0):null,
       triageComplete:triage.length===expected,
       key,rows,label:periodLabel(key,level),partial:rows.length<expected,
@@ -96,40 +100,105 @@ export function forecastFor(records,source,level){
   if(averages.every(value=>value===null)) return null;
   return {averages,labels:projectionDates(records.at(-1).d,level),cutoff:records.at(-1).d};
 }
-function draw(canvas,points,source){
+function drawTriageCost(ctx,points,x,left,right,top,bottom,target){
+  const costs=points.map(point=>point.triageCost.perKg);
+  const max=Math.max(target,...costs.filter(value=>value!=null));
+  const ceiling=max>0?max*1.15:1;
+  const y=value=>bottom-14-value/ceiling*(bottom-top-55);
+
+  ctx.fillStyle='#222b3a';
+  ctx.fillRect(left,top,right-left,bottom-top);
+  ctx.fillStyle=costColor;
+  ctx.font='600 11px system-ui';
+  ctx.textAlign='left';
+  ctx.fillText('Custo estimado por kg triado · ¢/kg',left+10,top+17);
+  ctx.strokeStyle='#394558';
+  ctx.lineWidth=1;
+  ctx.beginPath();
+  ctx.moveTo(left,bottom-14);
+  ctx.lineTo(right,bottom-14);
+  ctx.stroke();
+  ctx.strokeStyle='#d9ccf9';
+  ctx.setLineDash([4,4]);
+  ctx.beginPath();
+  ctx.moveTo(left,y(target));
+  ctx.lineTo(right,y(target));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle=costColor;
+  ctx.lineWidth=2.5;
+  ctx.beginPath();
+  costs.forEach((cost,index)=>{
+    if(cost==null) return;
+    if(index===0||costs[index-1]==null) ctx.moveTo(x(index),y(cost));
+    else ctx.lineTo(x(index),y(cost));
+  });
+  ctx.stroke();
+
+  ctx.textAlign='center';
+  ctx.font='600 12px system-ui';
+  costs.forEach((cost,index)=>{
+    const center=x(index);
+    if(cost==null){
+      ctx.fillStyle='#aebacc';
+      ctx.fillText('Sem base',center,bottom-20);
+      return;
+    }
+    const row=y(cost);
+    ctx.beginPath();
+    ctx.arc(center,row,4,0,2*Math.PI);
+    ctx.fillStyle=costColor;
+    ctx.fill();
+    const caption=formatWasteCostCents(cost);
+    const width=ctx.measureText(caption).width+12;
+    ctx.fillStyle='#222b3a';
+    ctx.fillRect(center-width/2,row-23,width,17);
+    ctx.fillStyle=costColor;
+    ctx.fillText(caption,center,row-10);
+  });
+}
+
+function draw(canvas,points,shown,metric,showTrend,showCost,target){
   const bounds=canvas.getBoundingClientRect();
   if(bounds.width<1) return;
-  const scale=window.devicePixelRatio||1,width=bounds.width,height=246;
+  const scale=window.devicePixelRatio||1,width=bounds.width,height=showCost?352:246;
   canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
   const ctx=canvas.getContext('2d');
   ctx.scale(scale,scale);
-  const left=62,right=12,top=80,bottom=224;
+  const left=70,right=18,top=28,bottom=showCost?215:224;
   const span=(width-left-right)/Math.max(1,points.length);
   const x=index=>left+(index+.5)*span;
-  const plotted=points.map(point=>({
-    ...point,
-    weights:[...point.weights,totalCollected(point.weights),point.triaged],
-    complete:[...(source==='pdf'?point.weights.map(value=>value!==null):point.complete),point.weights.every(value=>value!==null),point.triageComplete],
-  }));
-  const trends=colors.map((_,series)=>trendFor(plotted,series));
-  const max=Math.max(100,...plotted.flatMap(point=>point.weights.map(value=>value??0)),...trends.flatMap(trend=>trend.map(p=>p.value)));
-  const ceiling=Math.ceil(max/(10**Math.floor(Math.log10(max))))*(10**Math.floor(Math.log10(max)));
+  const plotted=points.map(point=>{
+    const weights=[...point.weights,totalCollected(point.weights),point.triaged];
+    return {...point,
+      weights:weights.map(value=>metric==='percent'?(value!=null&&point.totalSorted>0?value/point.totalSorted:null):value),
+      complete:[...point.weights.map(value=>value!==null),point.weights.every(value=>value!==null),point.triageComplete],
+    };
+  });
+  const trends=shown.map(series=>showTrend?trendFor(plotted.map(point=>({
+    ...point,complete:point.complete.map((complete,index)=>complete&&!point.partial&&point.weights[index]!=null),
+  })),series):[]);
+  const max=Math.max(metric==='percent'?.0001:100,...plotted.flatMap(point=>shown.map(index=>point.weights[index]??0)),
+    ...trends.flatMap(trend=>trend.map(point=>point.value)));
+  const magnitude=10**Math.floor(Math.log10(max));
+  const ceiling=Math.ceil(max/magnitude)*magnitude;
   const y=value=>bottom-value/ceiling*(bottom-top);
   ctx.font='11px system-ui';
   ctx.textAlign='right';
   for(let step=0;step<=4;step++){
     const value=ceiling*step/4,row=y(value);
     ctx.strokeStyle='#344255';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(left,row);ctx.lineTo(width-right,row);ctx.stroke();
-    ctx.fillStyle='#b1c1d4';ctx.fillText(money.format(value/100),left-7,row+4);
+    ctx.fillStyle='#b1c1d4';ctx.fillText(metric==='percent'?percent.format(value):money.format(value/100),left-7,row+4);
   }
-  const bar=Math.max(2,Math.min(18,span*.17));
-  const barCenter=(index,series)=>x(index)+(source==='triage'?0:(series-1.5)*1.25*bar);
-  colors.forEach((color,series)=>{
-    ctx.fillStyle=color;
+  const bar=Math.min(48,span*.27);
+  const barCenter=(index,position)=>x(index)+(position-(shown.length-1)/2)*1.25*bar;
+  shown.forEach((series,position)=>{
+    ctx.fillStyle=colors[series];
     for(const [index,point] of plotted.entries()){
       const value=point.weights[series];
       if(value===null) continue;
-      const center=barCenter(index,series);
+      const center=barCenter(index,position);
       ctx.globalAlpha=point.partial ? .48 : .85;
       ctx.fillRect(center-bar/2,y(value),bar,Math.max(1,bottom-y(value)));
     }
@@ -137,26 +206,23 @@ function draw(canvas,points,source){
   ctx.globalAlpha=1;
   trends.forEach((trend,series)=>{
     if(!trend.length) return;
-    ctx.strokeStyle=colors[series];ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();
+    ctx.strokeStyle=colors[shown[series]];ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();
     ctx.moveTo(x(trend[0].index),y(trend[0].value));ctx.lineTo(x(trend[1].index),y(trend[1].value));ctx.stroke();
   });
   ctx.setLineDash([]);
+  if(showCost) drawTriageCost(ctx,points,x,left,width-right,236,346,target);
   ctx.font='600 11px system-ui';
-  ctx.textAlign='left';
-  ctx.textBaseline='middle';
-  ctx.strokeStyle='#17212f';
-  ctx.lineWidth=3;
-  for(const [index,point] of plotted.entries()){
-    point.weights.forEach((value,series)=>{
-      if(value==null) return;
-      ctx.save();
-      ctx.translate(barCenter(index,series),y(value)-5);
-      ctx.rotate(-Math.PI/2);
-      ctx.fillStyle=colors[series];
-      const label=formatBarLabel(value,point.totalSorted);
-      ctx.strokeText(label,0,0);
-      ctx.fillText(label,0,0);
-      ctx.restore();
+  ctx.textAlign='center';
+  for (const [index,point] of plotted.entries()) {
+    shown.forEach((series,position)=>{
+      const value=point.weights[series];
+      if (value==null) return;
+      const caption=metric==='percent'?percent.format(value):money.format(value/100);
+      const room=span/shown.length-6;
+      if(ctx.measureText(caption).width<=room){
+        ctx.fillStyle=colors[series];
+        ctx.fillText(caption,barCenter(index,position),y(value)-7,Math.max(1,room));
+      }
     });
   }
 }
@@ -164,58 +230,89 @@ function button(label,onClick){
   const node=document.createElement('button');node.type='button';node.textContent=label;node.onclick=onClick;return node;
 }
 
-export function mountWasteChart(root,records,annual,navigate){
-  let scoped=records,documented=annual?annualChartRows(records,annual):records,month='all',week='all',day=null,source='pdf',observer;
-  root.innerHTML=`<div class="wa-chart-head"><div><h3>Lixo triado e volume por coletora · kg</h3><p class="waste-sub" data-wa-chart-path></p></div>
-    <label>Fonte <select data-wa-chart-source></select></label></div>
-    <div class="wa-chart-legend"><span>INDCOM</span><span>BIOREVERSE</span><span class="wa-chart-total">Total das coletoras</span><span class="wa-chart-triage">Lixo triado</span><small>Linha tracejada · tendência</small></div>
-    <p class="waste-sub">Rótulos em % sobre a roupa triada no CRM. Quando falta a triagem, as barras mostram o peso registrado em kg. * indica período parcial.</p>
-    <div data-wa-chart-content></div><div data-wa-chart-forecast></div>`;
+export function mountWasteChart(root,records,annual,navigate,inspect,readTriageCost,target){
+  let scoped=records,documented=annual?annualChartRows(records,annual):records,month='all',week='all',day=null,viewMode='monthly',source='pdf',metric='kg',comparison='total',showTrend=false,observer,previousWindow;
+  root.innerHTML=`<div class="wa-chart-head"><div><h3>Pesos de resíduos e custo por kg triado</h3><p class="waste-sub" data-wa-chart-path></p></div>
+    <div class="waste-audit-mode">
+      <label>Comparar <select data-wa-chart-compare><option value="total">Coletoras × GAO</option><option value="company">Indicom × Bioreverse</option></select></label>
+      <label>Unidade <select data-wa-chart-unit><option value="kg">Peso (kg)</option><option value="percent">% da roupa triada</option></select></label>
+    </div></div>
+    <div class="wa-chart-legend"><span>Indicom</span><span>Bioreverse</span><span class="wa-chart-total">Total das coletoras</span><span class="wa-chart-triage">Lixo GAO</span></div>
+    <p class="waste-sub" data-wa-chart-note></p>
+    <div data-wa-chart-content></div>
+    <details><summary>Fontes, tendência e projeção</summary>
+      <label>Fonte <select data-wa-chart-source></select></label>
+      <label><input type="checkbox" data-wa-chart-trend> Mostrar tendência dos períodos completos</label>
+      <div data-wa-chart-forecast></div>
+    </details>`;
   const get=name=>root.querySelector('[data-wa-chart-'+name+']');
   const sourceInput=get('source');
   for(const [key,definition] of Object.entries(sources)) sourceInput.add(new Option(definition.label,key));
+  sourceInput.value=source;
   sourceInput.onchange=()=>{source=sourceInput.value;render();};
+  get('compare').onchange=event=>{comparison=event.target.value;render();};
+  get('unit').onchange=event=>{metric=event.target.value;render();};
+  get('trend').onchange=event=>{showTrend=event.target.checked;render();};
   function render(){
     observer?.disconnect();
     const triageOnly=source==='triage';
-    root.querySelectorAll('.wa-chart-legend span:not(.wa-chart-triage)').forEach(label=>{label.hidden=triageOnly;});
-    const level=week!=='all'?'day':month!=='all'?'week':'month';
+    const shown=triageOnly?[3]:comparison==='company'?[0,1]:[2,3];
+    get('compare').disabled=triageOnly;
+    root.querySelectorAll('.wa-chart-legend span').forEach((label,index)=>{label.hidden=!shown.includes(index);});
+    get('note').textContent=sources[source].label+' · '+(metric==='kg'
+      ?'Barras em kg · * período parcial. Clique no período para detalhar.'
+      :'% = peso do resíduo ÷ roupa triada no CRM. Sem base no CRM, a barra não é exibida. * período parcial.');
+    const level=week!=='all'?'day':month!=='all'||viewMode==='weekly'?'week':'month';
     const view=(source==='pdf'?documented:scoped).filter(row=>!triageOnly||row.v[0]!=null);
-    const points=seriesFor(view,source,level),path=get('path'),content=get('content');
+    const points=seriesFor(view,source,level).map(point=>{
+      const selection=level==='month'?[point.key,'all']:level==='week'?[month,point.key]:[month,week,point.key];
+      return {...point,selection,triageCost:readTriageCost(level,selection)};
+    });
+    const showCost=points.some(point=>point.triageCost.perKg!=null);
+    get('note').textContent+=showCost?' Linha tracejada na faixa de custo: meta de '+formatWasteCostCents(target)+'.':
+      ' Sem base de custo por kg triado no recorte.';
+    const path=get('path'),content=get('content');
     path.replaceChildren();
-    if(month!=='all'||week!=='all') path.append(button('Voltar aos meses',()=>navigate('all','all')),document.createTextNode(' › '));
+    if(month!=='all'||week!=='all'||viewMode==='weekly') path.append(button('Voltar aos meses',()=>navigate('all','all')),document.createTextNode(' › '));
     if(level==='day'&&month!=='all') path.append(button('Voltar às semanas de '+periodLabel(month,'month'),()=>navigate(month,'all')),document.createTextNode(' › '));
     if(day) path.append(button('Voltar aos dias da semana',()=>navigate(month,week)),document.createTextNode(' › '));
-    const current=day?periodLabel(day,'day')+' · Dia selecionado':level==='day'?periodLabel(week,'week')+' · Dias':level==='week'?periodLabel(month,'month')+' · Semanas ISO':'Meses';
+    const current=day?periodLabel(day,'day')+' · Dia selecionado':level==='day'?periodLabel(week,'week')+' · Dias':level==='week'?(month==='all'?'Semanas ISO':periodLabel(month,'month')+' · Semanas ISO'):'Meses';
     path.append(document.createTextNode(current));
+    const windowKey=level+'|'+month+'|'+week;
+    const previousScroll=content.querySelector('.wa-chart-scroll')?.scrollLeft??0;
+    const sameWindow=previousWindow===windowKey;
+    previousWindow=windowKey;
     content.replaceChildren();
     if(!points.length) content.textContent='Sem dados no recorte.';
     else {
       const scroll=document.createElement('div');scroll.className='wa-chart-scroll';
       const plot=document.createElement('div');plot.className='wa-chart-plot';
       plot.style.setProperty('--wa-points',points.length);
-      plot.style.minWidth='max(100%, '+(74+points.length*(triageOnly?54:96))+'px)';
+      plot.classList.toggle('wa-chart-with-cost',showCost);
+      const pointWidth=showCost?108:triageOnly?54:96;
+      plot.style.minWidth='max(100%, '+(88+points.length*pointWidth)+'px)';
       const canvas=document.createElement('canvas');canvas.setAttribute('aria-hidden','true');
       const actions=document.createElement('div');actions.className='wa-chart-actions';
       const labels=document.createElement('div');labels.className='wa-chart-axis';
       const details=document.createElement('p');details.className='waste-sub';details.setAttribute('role','status');
-      details.textContent=level==='week'?'Clique na semana para ver os dias.':'Selecione um período para conferir os pesos.';
+      details.textContent='Clique nas barras ou nos pontos da linha para conferir o período.';
       for(const point of points){
         const summary=triageOnly?point.label+' · Triagem GAO: '+formatDetail(point.triaged,point.totalSorted):point.label+' · '+companies.map((name,i)=>name+': '+formatDetail(point.weights[i],point.totalSorted)).join(' · ')+' · Total das coletoras: '+formatDetail(totalCollected(point.weights),point.totalSorted)+(point.weights.filter(value=>value!==null).length===1?' (uma coletora com dados)':'')+' · Lixo triado: '+formatDetail(point.triaged,point.totalSorted)+(point.partial?' · período parcial':'');
-        const action=button('',()=>{
-          if(level==='month')navigate(point.key,'all');
-          else if(level==='week')navigate(month,point.key);
-          else navigate(month,week,point.key);
-        });
-        action.setAttribute('aria-label',summary);action.title=summary;
+        const triageCost=point.triageCost.perKg;
+        const caption=summary+' · Custo estimado por kg triado: '+formatWasteCostCents(triageCost,'centavos por kg');
+        const action=button('',()=>inspect(point,level,source,point.selection));
+        action.setAttribute('aria-haspopup','dialog');
+        action.setAttribute('aria-label','Conferir '+caption);action.title=caption;
         if(level==='day') action.setAttribute('aria-pressed',String(point.key===day));
-        if(point.key===day) details.textContent=summary;
-        action.onfocus=()=>{details.textContent=summary;};
+        if(point.key===day) details.textContent=caption;
+        action.onfocus=()=>{details.textContent=caption;};
         actions.append(action);
         const label=document.createElement('span');label.textContent=point.label+(point.partial?' *':'');labels.append(label);
       }
       plot.append(canvas,actions,labels);scroll.append(plot);content.append(scroll,details);
-      const current=new ResizeObserver(()=>{if(!root.isConnected){current.disconnect();return;}draw(canvas,points,source);});
+      if(sameWindow) scroll.scrollLeft=previousScroll;
+      else if(level==='week'&&month==='all') scroll.scrollLeft=scroll.scrollWidth;
+      const current=new ResizeObserver(()=>{if(!root.isConnected){current.disconnect();return;}draw(canvas,points,shown,metric,showTrend,showCost,target);});
       observer=current;current.observe(plot);
     }
     const forecast=get('forecast'),estimate=forecastFor(records,source,level);
@@ -239,11 +336,11 @@ export function mountWasteChart(root,records,annual,navigate){
     }
     forecast.append(note,list);
   }
-  return (selected,monthFilter='all',weekFilter='all',dayFilter=null)=>{
+  return (selected,monthFilter='all',weekFilter='all',dayFilter=null,mode='monthly')=>{
     scoped=selected;
     documented=annual&&(monthFilter==='all'||monthFilter.startsWith('2026-'))
       ?annualChartRows(selected,annual).filter(row=>(monthFilter==='all'||row.d.startsWith(monthFilter))&&(weekFilter==='all'||row.w===weekFilter))
       :selected;
-    month=monthFilter;week=weekFilter;day=dayFilter;render();
+    month=monthFilter;week=weekFilter;day=dayFilter;viewMode=mode;render();
   };
 }

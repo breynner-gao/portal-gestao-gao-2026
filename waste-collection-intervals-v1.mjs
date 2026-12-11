@@ -11,6 +11,16 @@ const dayAfter = day => {
 
 const missingEvidence = new Set(['Pendente de documento por coleta','PDF indisponível','Possível duplicidade operacional']);
 
+export function collectionWasteCost(items) {
+  const incomplete = items.filter(item=>!(
+    Number.isFinite(item.weight) && item.weight>0 &&
+    Number.isFinite(item.cents) && item.cents>=0 && !missingEvidence.has(item.status)
+  )).length;
+  const waste = sumKnown(items.map(item=>item.weight));
+  const cost = sumKnown(items.map(item=>item.cents));
+  return {waste,cost,incomplete,perKg:items.length&&!incomplete?cost/waste:null};
+}
+
 export function collectionEvents(archive, live, estimate) {
   const archived = [
     ...(archive?.indicom ?? []).map(([date,week,protocol,,weight,status])=>({date,protocol,weight,status,carrier:'INDCOM'})),

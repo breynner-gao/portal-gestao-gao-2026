@@ -1,5 +1,5 @@
-import { collectionEvents, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=2';
-import { annualChartRows, mountWasteChart } from './waste-audit-chart-v1.mjs?v=11';
+import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
+import { annualChartRows, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=16';
 
 const references = {
   workbook:'Planilha de auditoria',
@@ -28,10 +28,18 @@ const costCompanies=[
   {key:'bioreverse',label:'Bioreverse',evidence:'bioFinance'},
 ];
 const totalCostSeries=costCompanies.length;
+export const WASTE_COST_TARGET=0.015;
+export function wasteCostTargetStatus(cost){
+  if(cost==null) return 'Sem base para comparar';
+  if(cost>WASTE_COST_TARGET) return 'Acima da meta';
+  if(cost<WASTE_COST_TARGET) return 'Abaixo da meta';
+  return 'Na meta';
+}
 const costSeriesLabel=index=>costCompanies[index]?.label??'Indicom + Bioreverse';
 const perSeries=(metrics,index)=>index===totalCostSeries
   ?{paid:metrics.totalPaid,cost:metrics.totalCost,amount:metrics.totalAmount,estimated:metrics.totalEstimated,
-    costWeight:metrics.totalCostWeight,titles:metrics.companies.flatMap(company=>company.titles)}
+    costWeight:metrics.totalCostWeight,titles:metrics.companies.flatMap(company=>company.titles),
+    estimates:metrics.companies.flatMap(company=>company.estimates)}
   :metrics.companies[index];
 
 export function operatingMetrics(rows,payments,weekly,live=[]){
@@ -50,9 +58,12 @@ export function operatingMetrics(rows,payments,weekly,live=[]){
     const titles=weekly?[]:(payments?.[company.key]??[]).filter(([due])=>weights.has(competenceFor(due)));
     const paid=sumRecorded(titles.map(([,cents])=>cents));
     const amounts=[];
+    const estimates=[];
     if (!weekly) for (const [month,weight] of weights) {
       const actual=sumRecorded(titles.filter(([due])=>competenceFor(due)===month).map(([,cents])=>cents));
-      const estimate=sumRecorded(live.filter(row=>row.date.startsWith(month)&&row.carrier.toLowerCase()===company.key).map(row=>row.cents));
+      const mtrs=live.filter(row=>row.date.startsWith(month)&&row.carrier.toLowerCase()===company.key);
+      const estimate=sumRecorded(mtrs.map(row=>row.cents));
+      if(actual==null) estimates.push(...mtrs);
       const amount=actual??estimate;
       if (amount!=null) {
         coveredMonths.add(month);
@@ -63,7 +74,7 @@ export function operatingMetrics(rows,payments,weekly,live=[]){
     const costWeight=amounts.reduce((sum,row)=>sum+row.weight,0);
     return {
       rate:waste!=null&&triaged>0?waste/triaged:null,
-      paid,amount,costWeight,estimated:amounts.some(row=>row.estimated),
+      paid,amount,costWeight,estimates,estimated:amounts.some(row=>row.estimated),
       titles:titles.map(([due,cents])=>({company,due,cents})),
       cost:amount!=null&&costWeight>0?amount/costWeight:null,
       months:new Set(titles.map(([due])=>competenceFor(due))).size,
@@ -78,6 +89,16 @@ export function operatingMetrics(rows,payments,weekly,live=[]){
   };
 }
 
+export function estimatedCostPerTriagedKg(rows,mtrs){
+  const triaged=sumRecorded(rows.map(row=>row.crm_triage?.[1]));
+  const total=sumRecorded(mtrs.map(item=>item.cents));
+  const unrated=mtrs.filter(item=>item.cents==null).length;
+  const daysWithTriage=new Set(rows.filter(row=>row.crm_triage?.[1]>0).map(row=>row.d));
+  const missingDays=new Set(mtrs.filter(item=>!daysWithTriage.has(item.date)).map(item=>item.date)).size;
+  return {triaged,total,unrated,missingDays,
+    perKg:total!=null&&triaged>0&&!unrated&&!missingDays?total/triaged:null};
+}
+
 export function weeklyMtrCosts(rows, live, weekFor) {
   const weeks = new Map();
   const add = week => {
@@ -90,15 +111,11 @@ export function weeklyMtrCosts(rows, live, weekFor) {
     if (week) add(week).mtrs.push(item);
   }
   return [...weeks.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([week,group])=>{
-    const triaged = sumRecorded(group.rows.map(row=>row.crm_triage?.[1]));
-    const byCompany = costCompanies.map(({key})=>sumRecorded(
+    const {triaged,total,perKg,unrated}=estimatedCostPerTriagedKg(group.rows,group.mtrs);
+    const byCompany=costCompanies.map(({key})=>sumRecorded(
       group.mtrs.filter(item=>item.carrier.toLowerCase()===key).map(item=>item.cents)
     ));
-    const total = sumRecorded(group.mtrs.map(item=>item.cents));
-    const daysWithTriage = new Set(group.rows.filter(row=>row.crm_triage?.[1]>0).map(row=>row.d));
-    const hasCostCoverage = group.mtrs.every(item=>item.cents!=null && daysWithTriage.has(item.date));
-    const perKg = total!=null && triaged>0 && hasCostCoverage ? total/triaged : null;
-    return {week,byCompany,total,triaged,perKg,unrated:group.mtrs.filter(item=>item.cents==null).length};
+    return {week,byCompany,total,triaged,perKg,unrated};
   });
 }
 
@@ -190,7 +207,8 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     } catch { return null; }
   };
   const annual=includeLiveMtrDocuments(archive,live,liveWeek);
-  const intervals=collectionIntervals(collectionEvents(archive,live,globalThis.GAO_WASTE_MTR_VALUE.estimate),data,liveWeek);
+  const events=collectionEvents(archive,live,globalThis.GAO_WASTE_MTR_VALUE.estimate);
+  const intervals=collectionIntervals(events,data,liveWeek);
   const newBio = new Map();
   for (const [day,week,protocol,weight] of (annual?.bioreverse.slice(archive.bioreverse.length) ?? [])) {
     if (!newBio.has(day)) newBio.set(day,[]);
@@ -204,10 +222,14 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     <label>Mês <select id="wa-month"></select></label>
     <label>Semana ISO <select id="wa-week"></select></label>
     <div class="waste-audit-mode">
-      <button type="button" id="wa-monthly" aria-pressed="true">Por mês</button>
-      <button type="button" id="wa-weekly" aria-pressed="false">Por semana ISO</button>
+      <button type="button" id="wa-monthly" aria-pressed="false">Por mês</button>
+      <button type="button" id="wa-weekly" aria-pressed="true">Por semana ISO</button>
     </div>
   </div>
+  <section class="waste-section" aria-label="Resumo de resíduos">
+    <p id="wa-cardPeriod" class="waste-sub" role="status"></p>
+    <div id="wa-quickCards" class="wa-quick-grid"></div>
+  </section>
   <section class="waste-section wa-chart" id="wa-chart" aria-label="Gráfico por coletora"></section>
   <section class="waste-section wa-chart" id="wa-costChart" hidden tabindex="-1">
     <div class="wa-chart-head">
@@ -218,13 +240,17 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
         <button type="button" id="wa-costChartClose">Voltar ao gráfico de resíduos</button>
       </div>
     </div>
-    <p class="waste-sub">Clique em um mês para atualizar os cards. Use Auditar período para conferir o cálculo e os documentos.</p>
+    <p class="waste-sub" id="wa-costChartHint"></p>
     <div id="wa-costBars"></div>
   </section>
-  <section class="waste-section" aria-labelledby="wa-operatingTitle">
-    <h3 id="wa-operatingTitle">Triagem, coleta e custo</h3>
-    <p id="wa-cardPeriod" class="waste-sub" role="status"></p>
+  <details class="waste-section" id="wa-operating">
+    <summary>Custos por empresa, projeção e orçamento</summary>
     <div id="wa-operatingCards" class="waste-grid"></div>
+    <p id="wa-operatingNote" class="waste-sub"></p>
+    <button type="button" id="wa-editBudget" hidden>Definir orçamento mensal</button>
+  </details>
+  <details class="waste-section">
+    <summary>Tabelas de conferência por semana e coleta</summary>
     <section id="wa-weeklyCosts" aria-labelledby="wa-weeklyCostsTitle" hidden>
       <h4 id="wa-weeklyCostsTitle">Custo estimado por semana ISO</h4>
       <div id="wa-weeklyCostsTable" class="waste-audit-scroll"></div>
@@ -243,9 +269,9 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       <div id="wa-intervalTable" class="waste-audit-scroll"></div>
       <details><summary>Conferir intervalos de coleta</summary><div id="wa-intervalDetails" class="waste-audit-scroll"></div></details>
     </section>
-    <p id="wa-operatingNote" class="waste-sub"></p>
-    <button type="button" id="wa-editBudget" hidden>Definir orçamento mensal</button>
-  </section>
+  </details>
+  <details class="waste-section">
+    <summary>Outras fontes e documentos históricos</summary>
   <div id="wa-cards" class="waste-grid"></div>
   ${annual?`<section class="waste-section" aria-labelledby="wa-annualTitle">
     <h3 id="wa-annualTitle">Auditoria de resíduos de 2026</h3>
@@ -277,6 +303,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     <details><summary>Conferência dos MTRs da Indicom</summary><div class="waste-audit-scroll" id="wa-annualIndicom"></div></details>
     <details><summary>Conferência da Bioreverse</summary><div class="waste-audit-scroll" id="wa-annualBio"></div></details>
   </section>`:''}
+  </details>
   <dialog id="wa-budgetDialog" class="waste-audit-dialog" aria-labelledby="wa-budgetTitle">
     <div class="waste-audit-dialog-head"><h3 id="wa-budgetTitle">Orçamento de resíduos</h3></div>
     <form id="wa-budgetForm">
@@ -291,9 +318,12 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     <div class="waste-audit-dialog-head"><div><h3 id="wa-detailTitle"></h3><p id="wa-detailPeriod"></p></div>
     <form method="dialog"><button type="submit" aria-label="Fechar detalhamento">Fechar</button></form></div>
     <p id="wa-detailStatus" role="status"></p>
+    <p id="wa-detailDownloadStatus" role="status"></p>
     <label id="wa-detailFilter" hidden>Buscar no detalhamento <input id="wa-detailSearch" type="search"></label>
     <div class="waste-audit-scroll" id="wa-detailRows"></div>
   </dialog>
+  <details class="waste-section">
+    <summary>Conciliações, manifestos e documentos de referência</summary>
   <section class="waste-section"><h3 id="wa-title"></h3><div class="waste-audit-scroll" id="wa-summary"></div></section>
   <section class="waste-section"><h3>Conciliação INDCOM</h3><div class="waste-audit-scroll" id="wa-indcom"></div></section>
   <details class="waste-section"><summary id="wa-bioTitle">Títulos BIOREVERSE</summary><div class="waste-audit-scroll" id="wa-bioFinance"></div></details>
@@ -302,9 +332,10 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   <section class="waste-section"><h3 id="wa-refsTitle">Documentos de referência</h3><ul id="wa-references"></ul>
     <p id="wa-downloadStatus" role="status"></p>
     <p class="waste-sub">Os links disponíveis abrem os pacotes de documentos da coletora. As fontes podem registrar a mesma coleta. Os manifestos usam a data do documento e o SEMAND usa a data do transporte ou da emissão. A coluna de arquivo identifica os PDFs do lote auditado.</p>
-  </section>`;
+  </section>
+  </details>`;
   const el=id=>root.querySelector('#wa-'+id);
-  const updateChart=mountWasteChart(el('chart'),data,annual,navigatePeriod);
+  const updateChart=mountWasteChart(el('chart'),data,annual,navigatePeriod,openChartAudit,chartTriageCost,WASTE_COST_TARGET);
   function referenceLink(key,label){
     const link=document.createElement('a');
     link.href='#wa-refsTitle';
@@ -324,12 +355,13 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const key=link.dataset.attachment;
     if(key&&Object.hasOwn(attachmentNames,key)){
       event.preventDefault();
-      const status=link.closest('dialog')?el('detailStatus'):el('downloadStatus');
+      const status=link.closest('dialog')?el('detailDownloadStatus'):el('downloadStatus');
       status.textContent='Preparando documento…';
       try{await downloadDocument(key,attachmentNames[key]);status.textContent='Documento enviado para download.';}
       catch(error){status.textContent=error.message;}
     }else if(link.getAttribute('href')==='#wa-refsTitle'){
       event.preventDefault();
+      el('refsTitle').closest('details').open=true;
       el('refsTitle').scrollIntoView({block:'start'});
     }
   };
@@ -353,7 +385,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   const visibleMetrics=[0,4,5,6,7,8,10,11];
   const options=(node,items)=>node.replaceChildren(...items.map(([val,label])=>new Option(label,val)));
   options(el('month'),[['all','Todos os meses'],...months.map(m=>[m,monthName(m)+(m<'2026-08'?' · histórico':'')])]);
-  let mode='monthly';
+  let mode='weekly';
   let selectedDay=null;
   function group(rows,key){
     const groups=new Map();
@@ -671,43 +703,97 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     return card;
   }
 
+  const showWeek=value=>value?.replace(/^(\d{4})-S(\d+)$/,'S$2/$1')??'—';
+  const signed=(value,format)=>value==null?'—':(value>0?'+':'')+format(value);
+  const removedMtrs=new Set(liveCollections?.deleted??[]);
+  const mtrAttachments=new Map((liveCollections?.entries??[]).filter(row=>row.mtrAttachment?.path&&!removedMtrs.has(row.id))
+    .map(row=>[((row.environmentSystem||'SEMAD').toUpperCase()+':'+String(row.environmentProtocol??'').trim()),row.mtrAttachment]));
+  const archiveKey=(carrier,day,protocol)=>carrier+':'+day+':'+protocol;
+  const documentPackages=new Map([
+    ...(archive?.indicom??[]).filter(([, , , , , ,file])=>file)
+      .map(([day,,protocol])=>[archiveKey('INDCOM',day,protocol),'indcom']),
+    ...data.filter(row=>row.bio?.[0]&&bioArchiveByMonth[row.d.slice(0,7)])
+      .map(row=>[archiveKey('BIOREVERSE',row.d,row.bio[0]),bioArchiveByMonth[row.d.slice(0,7)]]),
+  ]);
+  function mtrEvidence(item) {
+    const protocol=String(item.protocol??'');
+    const attachment=mtrAttachments.get((item.system||'SEMAD')+':'+protocol);
+    if(attachment&&globalThis.GAO_WASTE_DOCUMENTS?.download){
+      const link=document.createElement('button');
+      link.type='button';
+      link.textContent=protocol+' · PDF';
+      link.onclick=async()=>{
+        const status=el('detailDownloadStatus');
+        status.textContent='Preparando documento…';
+        try{await globalThis.GAO_WASTE_DOCUMENTS.download(attachment.path,attachment.name);status.textContent='Documento enviado para download.';}
+        catch(error){status.textContent=error.message;}
+      };
+      return link;
+    }
+    const key=documentPackages.get(archiveKey(item.carrier,item.date,protocol));
+    return key&&attachmentNames[key]?evidence(key,protocol+' · pacote de origem'):protocol?protocol+' · PDF não vinculado':'Sem protocolo';
+  }
+  function prepareAudit(title,period,description){
+    ++detailRequest;
+    el('detailTitle').textContent=title;
+    el('detailPeriod').textContent=period;
+    el('detailStatus').textContent=description;
+    el('detailDownloadStatus').textContent='';
+    el('detailFilter').hidden=true;
+    el('detailSearch').value='';
+    el('detailRows').replaceChildren();
+    return el('detailRows');
+  }
+  function auditTable(target,heading,headers,lines){
+    const title=document.createElement('h4');
+    title.textContent=heading;
+    const wrap=document.createElement('div');
+    wrap.className='waste-audit-scroll';
+    table(wrap,headers,lines);
+    target.append(title,wrap);
+  }
   const perKg=cost=>cost==null?'—':costFormat.format(cost)+'/kg';
   const paidText=paid=>paid==null?'—':currency.format(paid/100);
+  const asKg=value=>value==null?'Sem registro':kg(value)+' kg';
+  function costTargetText(cost){
+    const gap=cost==null?null:Math.abs(cost-WASTE_COST_TARGET);
+    return wasteCostTargetStatus(cost)+' · Meta '+perKg(WASTE_COST_TARGET)+
+      (gap ? ' · Diferença '+perKg(gap) : '');
+  }
   let activeCostSeries=null;
   function costPeriods(rows){
     return group(rows,row=>row.d.slice(0,7)).sort(([a],[b])=>a.localeCompare(b));
   }
 
-  function openCostAudit(rows,series,period){
-    ++detailRequest;
+  function openCostAudit(rows,series,period,context=null){
     const audit=operatingMetrics(rows,payments,false,live);
-    const {cost,titles,amount,costWeight,estimated}=perSeries(audit,series);
-    const target=el('detailRows');
-    el('detailTitle').textContent=costSeriesLabel(series)+' · '+perKg(cost);
-    el('detailPeriod').textContent=period;
-    el('detailStatus').textContent=(estimated?'Base com estimativa pelos MTRs: ':'Valor pago: ')+paidText(amount)+' ÷ '+kg(costWeight)+' kg de roupa triada.';
-    el('detailFilter').hidden=true;
-    el('detailSearch').value='';
-    target.replaceChildren();
-
-    const addTable=(heading,headers,lines)=>{
-      const title=document.createElement('h4');
-      title.textContent=heading;
-      const wrap=document.createElement('div');
-      wrap.className='waste-audit-scroll';
-      table(wrap,headers,lines);
-      target.append(title,wrap);
-    };
+    const {cost,titles,amount,costWeight,estimated,estimates}=perSeries(audit,series);
+    const formula=cost==null?'Custo por kg indisponível para esta competência.':
+      paidText(amount)+' ÷ '+asKg(costWeight)+' de roupa triada na GAO (CRM) = '+perKg(cost)+
+      '. '+(estimated?'Inclui valores estimados pelos MTRs.':'Base de baixas confirmadas.');
+    const target=prepareAudit(context?'Pesos e custo do período':costSeriesLabel(series)+' · '+perKg(cost),
+      context?.period??period,context?.leading?'A linha do gráfico usa a estimativa dos MTRs e o peso de roupa triada no recorte selecionado.':formula);
+    if(context?.leading) context.render(target);
+    const title=document.createElement('h4');
+    title.textContent='Custo por competência · '+period;
+    const basis=document.createElement('p');
+    basis.textContent=series===totalCostSeries?costTargetText(cost):'Custo de '+costSeriesLabel(series)+'. A meta se aplica ao total das coletoras.';
+    target.append(title,basis);
+    if(context&&!context.leading) context.render(target);
+    const addTable=(...args)=>auditTable(target,...args);
     addTable('Cálculo por competência',['Competência','Roupa triada (kg)','Valor usado','Fonte do custo','Custo por kg'],costPeriods(rows).map(([month,days])=>{
       const metrics=operatingMetrics(days,payments,false,live);
       const values=perSeries(metrics,series);
-      return [monthName(month),kg(metrics.triaged),paidText(values.amount),values.estimated?'Inclui estimativa pelos MTRs':values.amount==null?'Sem valor':'Baixas confirmadas',perKg(values.cost)];
+      return [monthName(month),kg(values.amount==null?null:values.costWeight),paidText(values.amount),values.estimated?'Inclui estimativa pelos MTRs':values.amount==null?'Sem valor':'Baixas confirmadas',perKg(values.cost)];
     }));
     addTable('Pagamentos incluídos',['Competência','Empresa','Vencimento do título','Valor da baixa','Documento de origem'],
       titles.length?titles.map(({company,due,cents})=>[
         monthName(competenceFor(due)),company.label,date(due),paidText(cents),evidence(company.evidence,'Abrir extrato financeiro')
       ]):[['—','—','—','—','Sem baixa confirmada no recorte']]);
 
+    if(estimates.length) addTable('MTRs usados na estimativa',['Data','Coletora','Protocolo / documento','Peso (kg)','Tarifa por kg','Estimativa'],
+      estimates.map(item=>[date(item.date),item.carrier,mtrEvidence(item),kg(Math.round(item.weight*100)),
+        item.rate==null?'Tarifa pendente':costFormat.format(item.rate),paidText(item.cents)]));
     const triage=document.createElement('details');
     const heading=document.createElement('summary');
     heading.textContent='Conferir os pesos diários da triagem';
@@ -730,27 +816,39 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const chart=el('costChart'),bars=el('costBars');
     el('costChartTitle').textContent='Custo por kg de roupa triada · '+costSeriesLabel(series);
     const points=costPeriods(rows).map(([month,days])=>({
-      month,...perSeries(operatingMetrics(days,payments,false,live),series)
+      month,days,...perSeries(operatingMetrics(days,payments,false,live),series)
     }));
-    const max=Math.max(0,...points.map(point=>point.cost??0))||1;
-    bars.replaceChildren(...points.map(({month,cost,estimated})=>{
+    const withTarget=series===totalCostSeries;
+    el('costChartHint').textContent=(withTarget?'Linha tracejada · meta de '+perKg(WASTE_COST_TARGET)+'. ':'')+
+      'Clique em um mês para abrir o cálculo, os pesos e as fontes.';
+    const max=Math.max(withTarget?WASTE_COST_TARGET:0.001,...points.map(point=>point.cost??0))*1.1;
+    bars.replaceChildren(...points.map(({month,days,cost,estimated,costWeight})=>{
       const bar=document.createElement('button');
       bar.type='button';
-      bar.className='waste-kpi waste-audit-detail-card';
-      bar.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;margin-bottom:5px';
+      bar.className='waste-kpi waste-audit-detail-card wa-cost-point';
       const label=document.createElement('span');
-      label.textContent=monthName(month)+(estimated?' · estimado':'');
-      const meter=document.createElement('progress');
-      meter.style.width='100%';
-      meter.max=max;
-      meter.value=cost??0;
-      meter.setAttribute('aria-hidden','true');
-      meter.style.visibility=cost==null?'hidden':'visible';
+      label.textContent=monthName(month);
+      const summary=document.createElement('small');
+      summary.textContent=estimated?'Inclui estimativa dos MTRs':'';
+      label.append(summary);
+      const track=document.createElement('span');
+      track.className='wa-cost-track';
+      track.setAttribute('aria-hidden','true');
+      const mark=document.createElement('i');
+      mark.style.left=(WASTE_COST_TARGET/max*100)+'%';
+      const fill=document.createElement('span');
+      fill.style.width=((cost??0)/max*100)+'%';
+      fill.className=withTarget&&cost>WASTE_COST_TARGET?'wa-cost-over':'';
+      track.append(fill);
+      if(withTarget) track.append(mark);
       const value=document.createElement('strong');
-      value.textContent=perKg(cost);
-      bar.setAttribute('aria-label',label.textContent+' · '+(cost==null?'Sem custo confirmado':value.textContent)+' · Selecionar mês');
-      bar.onclick=()=>navigatePeriod(month,'all');
-      bar.append(label,meter,value);
+      value.textContent=cost==null?'Sem custo':perKg(cost);
+      const status=document.createElement('small');
+      status.textContent=cost==null?'Sem base para comparar':(withTarget?wasteCostTargetStatus(cost)+' · ':'')+asKg(costWeight)+' CRM';
+      value.append(status);
+      bar.setAttribute('aria-label',monthName(month)+' · '+(cost==null?'Sem custo':perKg(cost))+' · '+status.textContent+' · Abrir conferência');
+      bar.onclick=()=>openCostAudit(days,series,monthName(month),monthContext(month,days));
+      bar.append(label,track,value);
       return bar;
     }));
     if(!points.length) bars.textContent='Sem registros no período selecionado.';
@@ -803,6 +901,158 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     finally{controls.forEach(control=>{control.disabled=false;});}
   };
 
+  function openMtrAudit(items,period){
+    const total=sumRecorded(items.map(item=>item.cents));
+    const pending=items.filter(item=>item.cents==null).length;
+    const target=prepareAudit('Coletas e valor estimado',period,
+      (total==null?'Sem valor estimado.':paidText(total)+' · soma dos MTRs com tarifa.')+
+      (pending?' '+pending+' sem tarifa.':''));
+    appendMtrAudit(target,items);
+    el('detail').showModal();
+  }
+  function appendMtrAudit(target,items){
+    if(items.length) auditTable(target,'MTRs do recorte',['Data','Coletora','Protocolo / documento','Peso (kg)','Tarifa por kg','Estimativa'],
+      items.map(item=>[date(item.date),item.carrier,mtrEvidence(item),kg(Math.round(item.weight*100)),
+        item.rate==null?'Tarifa pendente':costFormat.format(item.rate),paidText(item.cents)]));
+  }
+  function openWeightAudit(details,period,issuesOnly=false){
+    const target=prepareAudit('Coletoras × lixo GAO',period,
+      'Desvio = total das coletoras − lixo registrado pela GAO no intervalo entre coletas.');
+    appendWeightAudit(target,details,issuesOnly);
+    el('detail').showModal();
+  }
+  function appendWeightAudit(target,details,issuesOnly=false){
+    const finding=row=>row.pendingEvidence?'Comprovante a conferir':row.delta==null?'Base incompleta':
+      row.gaoWaste===0?'GAO zerado · conferir':row.outside?'Fora de ±5%':'Dentro de ±5%';
+    const lines=details.map(row=>{
+      const documents=document.createElement('div');
+      for(const item of row.items) {
+        const line=document.createElement('div');
+        line.append(item.carrier+' · ',mtrEvidence(item));
+        documents.append(line);
+      }
+      return [row.start?date(row.start):'Início a conferir',date(row.date),...row.weights.map(kg),
+        kg(row.collected),kg(row.gaoWaste),signed(row.delta,kg),signed(row.rate,value=>rateFormat.format(value)),finding(row),documents];
+    });
+    if(lines.length){
+      const label=document.createElement('label');
+      const filter=document.createElement('input');
+      filter.type='checkbox';
+      filter.checked=issuesOnly;
+      label.append(filter,' Somente fora de ±5% ou a conferir');
+      target.append(label);
+      const list=document.createElement('div');
+      target.append(list);
+      const render=()=>{
+        list.replaceChildren();
+        const visible=filter.checked?lines.filter((_,index)=>details[index].outside||details[index].delta==null||details[index].gaoWaste===0):lines;
+        if(visible.length) auditTable(list,'Coletas do recorte',['De','Até','Indicom (kg)','Bioreverse (kg)','Total (kg)','GAO (kg)','Desvio (kg)','Desvio (%)','Situação','Documentos'],visible);
+        else list.textContent='Nenhuma coleta fora da faixa ou a conferir no recorte.';
+      };
+      filter.onchange=render;
+      render();
+    }else {
+      const note=document.createElement('p');
+      note.textContent='Sem coletas registradas neste recorte.';
+      target.append(note);
+    }
+  }
+  function monthContext(month,rows){
+    return {
+      period:monthName(month),
+      render(target){
+        const covered=collectionDivergences(intervals.filter(item=>item.date.startsWith(month))).details;
+        const note=document.createElement('p');
+        note.textContent='Roupa triada registrada na GAO (CRM): '+asKg(sumRecorded(rows.map(row=>row.crm_triage?.[1])))+'.';
+        target.append(note);
+        appendWeightAudit(target,covered);
+      }
+    };
+  }
+  function chartPeriodFilter(level,[month,week,day]){
+    if(level==='month') return date=>date.startsWith(month);
+    if(level==='week') return date=>(month==='all'||date.startsWith(month))&&liveWeek(date)===week;
+    return date=>date===day;
+  }
+  function chartTriageCost(level,selection){
+    const inPeriod=chartPeriodFilter(level,selection);
+    const items=live.filter(item=>inPeriod(item.date));
+    const rows=data.filter(row=>inPeriod(row.d));
+    return estimatedCostPerTriagedKg(rows,items);
+  }
+  function appendChartTriageCost(target,series,items){
+    const heading=document.createElement('h4');
+    heading.textContent='Custo estimado por kg de roupa triada';
+    const note=document.createElement('p');
+    if(series.perKg!=null) note.textContent=paidText(series.total)+' de MTRs ÷ '+asKg(series.triaged)+
+      ' de roupa triada (GAO · CRM) = '+formatWasteCostCents(series.perKg,'centavos/kg')+'. '+
+      wasteCostTargetStatus(series.perKg)+' de '+formatWasteCostCents(WASTE_COST_TARGET,'centavos/kg')+'.';
+    else {
+      const gaps=[];
+      if(series.unrated) gaps.push(series.unrated+' MTR(s) sem tarifa');
+      if(series.missingDays) gaps.push(series.missingDays+' dia(s) de coleta sem triagem no CRM');
+      note.textContent=gaps.length?'Custo por kg indisponível. '+gaps.join(' · ')+'.':
+        'Custo por kg indisponível. Confira se há MTR e peso triado no período.';
+    }
+    target.append(heading,note);
+    const wasteCost=collectionWasteCost(items);
+    if(wasteCost.perKg!=null){
+      const alternate=document.createElement('p');
+      alternate.className='waste-sub';
+      alternate.textContent='Custo por kg de lixo coletado: '+formatWasteCostCents(wasteCost.perKg,'centavos/kg')+
+        ' · '+paidText(wasteCost.cost)+' ÷ '+asKg(wasteCost.waste)+' de lixo.';
+      target.append(alternate);
+    }
+  }
+  function openChartAudit(point,level,source,next){
+    const inPeriod=chartPeriodFilter(level,next);
+    const scope=point.label+(point.partial?' · período parcial':'');
+    const financeMonths=new Set(point.rows.map(row=>row.d.slice(0,7)));
+    const financeRows=(annual?documented:data).filter(row=>financeMonths.has(row.d.slice(0,7)));
+    const financeScope=[...financeMonths].map(monthName).join(' + ');
+    const context={
+      period:scope,
+      leading:true,
+      render(target){
+        appendChartTriageCost(target,point.triageCost,events.filter(item=>inPeriod(item.date)));
+        const collected=sumRecorded(point.weights);
+        const labels=['Indicom','Bioreverse','Total das coletoras','Lixo GAO','Roupa triada GAO (CRM)'];
+        const metrics=[...point.weights,collected,point.triaged,point.totalSorted];
+        auditTable(target,'Pesos do gráfico · '+({pdf:'documentos',semand:'SEMAND',triage:'triagem GAO'})[source],
+          ['Indicador','Peso'],labels.map((label,index)=>[label,asKg(metrics[index])]));
+        if(level!=='day'){
+          const drill=document.createElement('button');
+          drill.type='button';
+          drill.textContent=level==='month'?'Ver semanas no gráfico':'Ver dias no gráfico';
+          drill.onclick=()=>{el('detail').close();navigatePeriod(...next);el('chart').querySelector('.wa-chart-actions button')?.focus();};
+          target.append(drill);
+        }
+        const details=collectionDivergences(intervals.filter(item=>inPeriod(item.date))).details;
+        appendWeightAudit(target,details);
+        const mtrs=live.filter(item=>inPeriod(item.date));
+        appendMtrAudit(target,mtrs);
+      }
+    };
+    openCostAudit(financeRows,totalCostSeries,financeScope,context);
+  }
+  function quickCard(title,value,caption){
+    const node=document.createElement('article');
+    node.className='waste-kpi wa-quick-card';
+    for(const [tag,text] of [['h4',title],['strong',value],['small',caption]]){
+      const line=document.createElement(tag);
+      line.textContent=text;
+      node.append(line);
+    }
+    return node;
+  }
+  function quickAction(card,label,activate){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=label;
+    button.setAttribute('aria-haspopup','dialog');
+    button.onclick=activate;
+    card.append(button);
+  }
   function renderOperatingCards(month,week,day){
     const rows=(annual&&(month==='all'||month.startsWith('2026-'))?documented:data)
       .filter(row=>(month==='all'||row.d.startsWith(month))&&(week==='all'||row.w===week)&&(!day||row.d===day));
@@ -870,13 +1120,55 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const mtrCost = sumRecorded(scopedMtrs.map(item=>item.cents));
     const unrated = scopedMtrs.filter(item=>item.cents===null).length;
     const closed=intervals.filter(interval=>(month==='all'||interval.date.startsWith(month))&&(week==='all'||interval.week===week));
-    const showWeek=value=>value?.replace(/^(\d{4})-S(\d+)$/,'S$2/$1')??'—';
-    const signed=(value,format)=>value==null?'—':(value>0?'+':'')+format(value);
     const audit=collectionDivergences(closed);
     const detailRows=day?audit.details.filter(row=>row.date===day):audit.details;
     const complete=detailRows.filter(row=>row.delta!=null);
     const outliers=complete.filter(row=>row.outside).length;
     const comparableDelta=sumRecorded(complete.map(row=>row.delta));
+    const scope=el('cardPeriod').textContent;
+    const collected=sumRecorded(detailRows.map(row=>row.collected));
+    const weight=quickCard('Resíduos coletados',asKg(collected),
+      'Indicom '+asKg(sumRecorded(detailRows.map(row=>row.weights[0])))+' · Bioreverse '+asKg(sumRecorded(detailRows.map(row=>row.weights[1]))));
+    quickAction(weight,'Ver coletas e documentos',()=>openWeightAudit(detailRows,scope));
+    const gaoComparable=sumRecorded(complete.map(row=>row.gaoWaste));
+    const byCarriers=sumRecorded(complete.map(row=>row.collected));
+    const difference=comparableDelta==null?'Sem base para comparar':comparableDelta===0?'Pesos iguais':
+      asKg(Math.abs(comparableDelta))+(comparableDelta<0?' a menos nas coletoras':' a mais nas coletoras');
+    const discrepancy=quickCard('Coletoras × lixo registrado pela GAO',difference,complete.length
+      ?'GAO '+asKg(gaoComparable)+' · Coletoras '+asKg(byCarriers)
+      :'Faltam registros suficientes de coleta ou de peso da GAO.');
+    const coverage=document.createElement('small');
+    coverage.textContent=(gaoComparable>0?'Diferença de '+rateFormat.format(Math.abs(comparableDelta)/gaoComparable)+' sobre o peso GAO. ':'')+
+      complete.length+' de '+detailRows.length+' coletas comparáveis · '+outliers+' fora de ±5%.';
+    discrepancy.append(coverage);
+    quickAction(discrepancy,'Conferir diferenças',()=>openWeightAudit(detailRows,scope,true));
+    const estimate=quickCard('Valor estimado pelos MTRs',paidText(mtrCost),
+      scopedMtrs.length+' MTRs concluídos'+(unrated?' · '+unrated+' sem tarifa':''));
+    quickAction(estimate,'Ver MTRs e tarifas',()=>openMtrAudit(scopedMtrs,scope));
+    const financeCaption=week!=='all'||day?'Base mensal · '+period:
+      finance.totalEstimated?'Inclui estimativa dos MTRs':'Base de baixas confirmadas';
+    const cost=quickCard('Custo por kg de roupa triada',totalCost==null?'Custo indisponível':perKg(totalCost),costTargetText(totalCost));
+    const basis=document.createElement('small');
+    basis.textContent=totalCost==null?'Roupa triada na GAO (CRM) no recorte: '+asKg(triaged):
+      paidText(finance.totalAmount)+' ÷ '+asKg(finance.totalCostWeight)+' de roupa triada na GAO (CRM)';
+    cost.append(basis);
+    if(totalCost!=null){
+      const origin=document.createElement('small');
+      origin.textContent=financeCaption;
+      cost.append(origin);
+    }
+    const links=document.createElement('div');
+    links.className='wa-quick-company';
+    costCompanies.forEach(({label},index)=>quickAction(links,label+' · '+perKg(finance.companies[index].cost),()=>openCostAudit(financeRows,index,period)));
+    cost.append(links);
+    const graph=document.createElement('button');
+    graph.type='button';
+    graph.textContent='Ver gráfico da meta';
+    graph.onclick=()=>showCostChart(financeRows,totalCostSeries,period,true);
+    cost.append(graph);
+    quickAction(cost,'Ver cálculo e documentos',()=>openCostAudit(financeRows,totalCostSeries,period));
+    for(const node of [weight,discrepancy,estimate,cost]) node.lastElementChild.classList.add('wa-quick-primary');
+    el('quickCards').replaceChildren(weight,discrepancy,estimate,cost);
     el('divergenceCards').replaceChildren(
       card('Divergência nos intervalos comparáveis',comparableDelta==null?'A conferir':signed(comparableDelta,kg)+' kg',
         [complete.length+' de '+detailRows.length+' intervalos com as duas bases']),
@@ -967,7 +1259,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     );
     const bioCents = bioPeriod.reduce((total,[,,cents]) => total + cents,0);
     el('bioTitle').textContent='Títulos BIOREVERSE · '+(bioPeriod.length?kg(bioCents/1.70)+' kg estimados':'sem título no mês');
-    updateChart(chartRows,month,week,selectedDay);
+    updateChart(chartRows,month,week,selectedDay,mode);
     const bioEvidence=r=>{
       const link=evidence(bioArchiveByMonth[r.d.slice(0,7)],r.bio[0]);
       if(!r.bio_correction)return link;
@@ -1028,7 +1320,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     for(const id of ['monthly','weekly'])el(id).setAttribute('aria-pressed',String(id===mode));
     render();
   }
-  el('monthly').onclick=()=>setMode('monthly');
+  el('monthly').onclick=()=>navigatePeriod(el('month').value,'all');
   el('weekly').onclick=()=>setMode('weekly');
   renderAnnual();renderBioFinance();refreshWeeks();render();
 }
