@@ -9,11 +9,13 @@ const dayAfter = day => {
   return date.toISOString().slice(0,10);
 };
 
+const missingEvidence = new Set(['Pendente de documento por coleta','PDF indisponível','Possível duplicidade operacional']);
+
 export function collectionEvents(archive, live, estimate) {
   const archived = [
-    ...(archive?.indicom ?? []).map(([date,week,protocol,,weight])=>({date,protocol,weight,carrier:'INDCOM'})),
-    ...(archive?.bioreverse ?? []).map(([date,week,protocol,weight])=>({date,protocol,weight,carrier:'BIOREVERSE'}))
-  ].filter(item=>item.date && item.weight>0);
+    ...(archive?.indicom ?? []).map(([date,week,protocol,,weight,status])=>({date,protocol,weight,status,carrier:'INDCOM'})),
+    ...(archive?.bioreverse ?? []).map(([date,week,protocol,weight,status])=>({date,protocol,weight,status,carrier:'BIOREVERSE'}))
+  ].filter(item=>item.date && item.status!=='Somente GAO na planilha' && (item.weight>0||missingEvidence.has(item.status)));
   const events = live.filter(item=>companies.includes(item.carrier)&&item.weight>0)
     .map(item=>({...item,weight:Math.round(item.weight*100)}));
   const claimed = new Set();
@@ -23,7 +25,7 @@ export function collectionEvents(archive, live, estimate) {
     if (match>=0) {
       claimed.add(match);
     } else {
-      const cents = estimate({company:item.carrier,date:item.date,manifestKg:item.weight/100}).cents;
+      const cents = item.weight==null ? null : estimate({company:item.carrier,date:item.date,manifestKg:item.weight/100}).cents;
       events.push({...item,cents});
       claimed.add(events.length-1);
     }
@@ -37,7 +39,7 @@ export function collectionIntervals(events, dailyRows, weekFor) {
     if (!dates.has(event.date)) dates.set(event.date,[]);
     dates.get(event.date).push(event);
   }
-  const daily = new Map(dailyRows.map(row=>[row.d,row.crm_triage?.[1] ?? null]));
+  const daily = new Map(dailyRows.map(row=>[row.d,row.crm_triage ?? []]));
   let previous = null;
   return [...dates].sort(([a],[b])=>a.localeCompare(b)).map(([date,items])=>{
     const start = previous ? dayAfter(previous) : null;
@@ -49,15 +51,24 @@ export function collectionIntervals(events, dailyRows, weekFor) {
     if (!reason) {
       triaged = 0;
       for (let day=start;day<=date;day=dayAfter(day)) {
-        if (daily.get(day)==null) {
+        if (daily.get(day)?.[1]==null) {
           triaged = null;
           reason = 'Triagem incompleta no intervalo';
           break;
         }
-        triaged += daily.get(day);
+        triaged += daily.get(day)[1];
       }
     }
-    return {start,date,week:weekFor(date),items,triaged,reason};
+    let gaoWaste = start ? 0 : null;
+    for (let day=start;day&&day<=date;day=dayAfter(day)) {
+      const recorded = daily.get(day)?.[0];
+      if (recorded==null) {
+        gaoWaste=null;
+        break;
+      }
+      gaoWaste+=recorded;
+    }
+    return {start,date,week:weekFor(date),items,triaged,reason,gaoWaste};
   });
 }
 
@@ -85,4 +96,34 @@ export function weeklyCollectionIntervals(intervals,dailyRows) {
     return {week,gaotriaged,gaowaste,gaorate:gaotriaged>0&&gaowaste!=null&&days.every(row=>(row.crm_triage?.[0]!=null)===(row.crm_triage?.[1]!=null))?gaowaste/gaotriaged:null,
       gaodays:days.filter(row=>row.crm_triage?.[1]!=null).length,carriers};
   });
+}
+
+function difference(collected, gao) {
+  const delta = collected!=null && gao!=null ? collected-gao : null;
+  const rate = delta!=null && gao>0 ? delta/gao : null;
+  const outside = delta!=null && Math.abs(delta)*100 > gao*5;
+  return {delta,rate,outside};
+}
+
+export function collectionDivergences(intervals) {
+  const details = intervals.map(row=>{
+    const weights = companies.map(carrier=>sumKnown(row.items.filter(item=>item.carrier===carrier).map(item=>item.weight)));
+    const collected = sumKnown(weights);
+    const pendingEvidence = row.items.some(item=>missingEvidence.has(item.status)||item.weight==null);
+    return {...row,weights,collected,pendingEvidence,...difference(pendingEvidence?null:collected,row.gaoWaste)};
+  });
+  const weeks = new Map();
+  for (const row of details) {
+    if (!weeks.has(row.week)) weeks.set(row.week,[]);
+    weeks.get(row.week).push(row);
+  }
+  const weekly = [...weeks.entries()].sort(([a],[b])=>String(a).localeCompare(String(b))).map(([week,rows])=>{
+    const weights = companies.map((_,index)=>sumKnown(rows.map(row=>row.weights[index])));
+    const collected = sumKnown(rows.map(row=>row.collected));
+    const pending = rows.filter(row=>row.delta==null).length;
+    const gaoWaste = pending ? null : sumKnown(rows.map(row=>row.gaoWaste));
+    return {week,weights,collected,gaoWaste,pending,first:rows[0].start,last:rows.at(-1).date,
+      count:rows.length,outliers:rows.filter(row=>row.outside).length,...difference(collected,gaoWaste)};
+  });
+  return {details,weekly};
 }

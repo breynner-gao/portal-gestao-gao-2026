@@ -39,3 +39,33 @@ test('mantém a coleta do histórico uma vez quando o mesmo dia, empresa e peso 
   const archive={indicom:[['2026-12-07','2026-S50','arquivo',null,10000]],bioreverse:[]};
   assert.equal(collectionEvents(archive,[event],()=>({cents:21800})).length,1);
 });
+
+test('concilia lixo do CRM com a soma das empresas e preserva desvios opostos',async()=>{
+  const {collectionDivergences}=await import('../waste-collection-intervals-v1.mjs');
+  const rows=[
+    {date:'2026-12-11',start:'2026-12-11',week:'2026-S50',gaoWaste:32000,items:[ind('2026-12-11')]},
+    {date:'2026-12-12',start:'2026-12-12',week:'2026-S50',gaoWaste:4000,items:[{...bio('2026-12-12'),weight:26000}]}
+  ];
+  const report=collectionDivergences(rows);
+  assert.deepEqual(report.weekly[0].weights,[10000,26000]);
+  assert.equal(report.weekly[0].gaoWaste,36000);
+  assert.equal(report.weekly[0].delta,0);
+  assert.equal(report.weekly[0].outliers,2);
+  assert.equal(report.details[0].delta,-22000);
+  assert.equal(report.details[1].rate,5.5);
+});
+
+test('mantém peso ou comprovante ausente como pendência e usa GAO zerado sem percentual',async()=>{
+  const {collectionDivergences}=await import('../waste-collection-intervals-v1.mjs');
+  const intervals=collectionIntervals([ind('2026-12-05'),bio('2026-12-07'),ind('2026-12-08')],
+    [{d:'2026-12-07',crm_triage:[5000,100000]},{d:'2026-12-08',crm_triage:[0,null]}],weekFor);
+  const report=collectionDivergences(intervals.slice(1));
+  assert.equal(report.details[0].delta,null);
+  assert.equal(report.details[1].delta,10000);
+  assert.equal(report.details[1].rate,null);
+  assert.equal(report.weekly[0].delta,null);
+  assert.equal(report.weekly[0].pending,1);
+  const uncertain=collectionDivergences([{...intervals[2],items:[{...ind('2026-12-08'),status:'PDF indisponível'}]}]);
+  assert.equal(uncertain.details[0].delta,null);
+  assert.equal(uncertain.details[0].pendingEvidence,true);
+});

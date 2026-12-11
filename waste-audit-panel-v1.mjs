@@ -1,4 +1,4 @@
-import { collectionEvents, collectionIntervals, weeklyCollectionIntervals } from './waste-collection-intervals-v1.mjs?v=1';
+import { collectionEvents, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=2';
 import { annualChartRows, mountWasteChart } from './waste-audit-chart-v1.mjs?v=10';
 
 const references = {
@@ -229,6 +229,13 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       <h4 id="wa-weeklyCostsTitle">Custo estimado por semana ISO</h4>
       <div id="wa-weeklyCostsTable" class="waste-audit-scroll"></div>
       <p class="waste-sub">Os valores em reais vêm dos MTRs concluídos no recorte. O custo por kg requer peso de roupa triada do CRM nas datas das coletas e tarifa em todos os MTRs da semana.</p>
+    </section>
+    <section id="wa-divergence" aria-labelledby="wa-divergenceTitle">
+      <h4 id="wa-divergenceTitle">Auditoria de peso · coletoras × Produção GAO</h4>
+      <p class="waste-sub">Desvio = (Indicom + Bioreverse) − lixo GAO, no mesmo intervalo. A tolerância é de ±5% sobre o lixo GAO. Cada intervalo fecha na data da coleta. O lixo gerado depois da última coleta fica para o próximo fechamento.</p>
+      <div id="wa-divergenceCards" class="waste-grid"></div>
+      <div id="wa-divergenceWeeks" class="waste-audit-scroll"></div>
+      <details><summary>Ver pesos e MTRs de cada coleta</summary><div id="wa-divergenceDetails" class="waste-audit-scroll"></div></details>
     </section>
     <section id="wa-intervalCosts" aria-labelledby="wa-intervalTitle" hidden>
       <h4 id="wa-intervalTitle">Triagem e custo entre coletas por semana ISO</h4>
@@ -862,12 +869,35 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       (week==='all'||liveWeek(record.date)===week) && (!day||record.date===day));
     const mtrCost = sumRecorded(scopedMtrs.map(item=>item.cents));
     const unrated = scopedMtrs.filter(item=>item.cents===null).length;
+    const closed=intervals.filter(interval=>(month==='all'||interval.date.startsWith(month))&&(week==='all'||interval.week===week));
+    const showWeek=value=>value?.replace(/^(\d{4})-S(\d+)$/,'S$2/$1')??'—';
+    const signed=(value,format)=>value==null?'—':(value>0?'+':'')+format(value);
+    const audit=collectionDivergences(closed);
+    const detailRows=day?audit.details.filter(row=>row.date===day):audit.details;
+    const complete=detailRows.filter(row=>row.delta!=null);
+    const outliers=complete.filter(row=>row.outside).length;
+    const comparableDelta=sumRecorded(complete.map(row=>row.delta));
+    el('divergenceCards').replaceChildren(
+      card('Divergência nos intervalos comparáveis',comparableDelta==null?'A conferir':signed(comparableDelta,kg)+' kg',
+        [complete.length+' de '+detailRows.length+' intervalos com as duas bases']),
+      card('Fora da tolerância de ±5%',String(outliers),['Apurado por coleta, antes de compensar diferenças']),
+      card('A conferir',String(detailRows.length-complete.length),['Peso, comprovante ou início do intervalo a conferir'])
+    );
+    const divergenceColumns=['Indicom (kg)','Bioreverse (kg)','Coletoras (kg)','Lixo GAO (kg)','Desvio (kg)','Desvio (%)'];
+    const figures=row=>[...row.weights.map(kg),kg(row.collected),kg(row.gaoWaste),signed(row.delta,kg),signed(row.rate,value=>rateFormat.format(value))];
+    const finding=row=>row.pendingEvidence?'Comprovante a conferir':row.delta==null?'Peso GAO ou início a conferir':row.gaoWaste===0?'GAO zerado · conferir':row.outside?'Fora da tolerância':'Dentro da tolerância';
+    const weeks=table(el('divergenceWeeks'),['Semana ISO','Intervalo coberto',...divergenceColumns,'Coletas fora da tolerância','Situação'],
+      audit.weekly.map(row=>[showWeek(row.week),(row.first?date(row.first):'Início a conferir')+' até '+date(row.last),
+        ...figures(row),row.outliers+' de '+row.count,row.pending?row.pending+' intervalo(s) a conferir':finding(row)]));
+    audit.weekly.forEach((row,index)=>{if(row.outside||row.outliers) weeks.rows[index].cells[8].classList.add('waste-bad');});
+    const details=table(el('divergenceDetails'),['Semana ISO','Início','Data da coleta',...divergenceColumns,'Situação','MTRs / comprovantes'],
+      detailRows.map(row=>[showWeek(row.week),row.start?date(row.start):'—',date(row.date),...figures(row),finding(row),
+        row.items.map(item=>item.carrier+' '+(item.protocol||'sem protocolo')+(item.status?' ('+item.status+')':'')).join(' · ')]));
+    detailRows.forEach((row,index)=>{if(row.outside) details.rows[index].cells[9].classList.add('waste-bad');});
     const intervalSection=el('intervalCosts');
     intervalSection.hidden=month==='all'&&week==='all';
     if (!intervalSection.hidden) {
-      const closed=intervals.filter(interval=>(month==='all'||interval.date.startsWith(month))&&(week==='all'||interval.week===week));
       const observed=data.filter(row=>(month==='all'||row.d.startsWith(month))&&(week==='all'||row.w===week));
-      const showWeek=value=>value?.replace(/^(\d{4})-S(\d+)$/,'S$2/$1')??'—';
       const rateText=value=>value==null?'—':rateFormat.format(value);
       const summary=weeklyCollectionIntervals(closed,observed);
       table(el('intervalTable'),['Semana ISO','Empresa / fonte','Roupa triada (kg)','Lixo (kg)','Lixo / triagem','Custo estimado','R$/kg de lixo','R$/kg de roupa triada','Cobertura'],
