@@ -95,9 +95,41 @@ export function panelRowsWithIndcomDocuments(records, annual) {
   }).sort((a,b) => a.d.localeCompare(b.d));
 }
 
-export function mountAudit(root,history,downloadDocument,loadSource,budgets=null,saveBudget){
+export function includeLiveMtrDocuments(annual, live, weekFor) {
+  if (!annual) return annual;
+  const indicom = annual.indicom.slice();
+  const bioreverse = annual.bioreverse.slice();
+  for (const {date,carrier,protocol,weight} of live) {
+    // Archived periods have audited documents with their own identifiers.
+    if (date <= annual.cutoff) continue;
+    const week = weekFor(date);
+    if (!week) continue;
+    const cents = Math.round(weight * 100);
+    if (carrier === 'INDCOM' && !indicom.some(row => row[2] === protocol)) {
+      indicom.push([date,week,protocol,null,cents,'MTR concluído · Histórico']);
+    } else if (carrier === 'BIOREVERSE' && !bioreverse.some(row => row[2] === protocol)) {
+      bioreverse.push([date,week,protocol,cents,'MTR concluído · Histórico']);
+    }
+  }
+  return {...annual,indicom,bioreverse};
+}
+
+export function mountAudit(root,history,downloadDocument,loadSource,budgets=null,saveBudget,liveCollections=null){
   const {records:data,indcom_audit:indcomAudit,billing_titles:billingTitles,documents:attachmentNames}=history;
-  const annual=attachmentNames.annual2026;
+  const live = globalThis.GAO_WASTE_MTR_VALUE.records(liveCollections);
+  const archive = attachmentNames.annual2026;
+  const liveWeek = day => {
+    try {
+      const {year,week} = globalThis.GAO_ISO_WEEK.info(day);
+      return year+'-S'+String(week).padStart(2,'0');
+    } catch { return null; }
+  };
+  const annual=includeLiveMtrDocuments(archive,live,liveWeek);
+  const newBio = new Map();
+  for (const [day,week,protocol,weight] of (annual?.bioreverse.slice(archive.bioreverse.length) ?? [])) {
+    if (!newBio.has(day)) newBio.set(day,[]);
+    newBio.get(day).push([protocol,weight]);
+  }
   const crmTriage=attachmentNames.crm_triage_2026;
   const payments=attachmentNames.confirmedPayments2026;
   const budgetByMonth=new Map((budgets??[]).map(({month,ceiling_cents})=>[month.slice(0,7),Number(ceiling_cents)]));
@@ -249,7 +281,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   function values(rows){
     const [t,si,sb,c,p]=[0,3,4,5,6].map(i=>sum(rows,i));
     const st=si===null&&sb===null?null:(si||0)+(sb||0);
-    const bio=rows.filter(r=>r.bio).map(r=>r.bio[1]);
+    const bio=rows.flatMap(r=>newBio.get(r.d)?.map(line=>line[1]) ?? (r.bio?[r.bio[1]]:[]));
     const bp=bio.length?bio.reduce((a,b)=>a+b,0):null;
     const pdfTotal=p===null&&bp===null?null:(p||0)+(bp||0);
     return [t,null,null,null,si,sb,st,c,p,null,bp,pdfTotal];
@@ -290,7 +322,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const dayMap=new Map(data.filter(row=>row.crm_triage&&row.d>=crmTriage.start&&row.d<=end).map(row=>[row.d,{
       day:row.d,week:row.w,triaged:row.crm_triage[0],documented:[null,null]
     }]));
-    for(const [index,source] of [annual.indicom,annual.bioreverse].entries()){
+    for(const [index,source] of [archive.indicom,archive.bioreverse].entries()){
       for(const entry of source){
         const [day,week]=entry;
         const amount=index===0?entry[4]:entry[3];
@@ -414,7 +446,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     ]));
   }
   function renderAnnual(){
-    if(!annual) return;
+    if(!archive) return;
     renderTriageRates();
     renderCollectionSchedule();
     el('annualCutoff').textContent='Documentos disponíveis até '+date(annual.cutoff)+'. Os pesos em conferência aparecem nas colunas de pendências.';
@@ -436,9 +468,9 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     monthly.lastElementChild.className='total';
     table(el('annualWeeks'),['Mês','Semana ISO',...labels],annual.weeks.map(([month,week,...row])=>[monthName(month),week,kg(sum(triaged.filter(record=>record.d.startsWith(month)&&record.w===week),0)),...metrics(row)]));
     table(el('annualIndicom'),['Data','Semana ISO','MTR','OS','Peso (kg)','Conferência','PDF de origem'],
-      annual.indicom.map(([day,week,mtr,os,weight,status,file])=>[date(day),week,mtr,os??'—',kg(weight),status,file??'—']));
+      archive.indicom.map(([day,week,mtr,os,weight,status,file])=>[date(day),week,mtr,os??'—',kg(weight),status,file??'—']));
     table(el('annualBio'),['Data','Semana ISO','NF','Peso do fornecedor (kg)','Conferência','Linha na planilha'],
-      annual.bioreverse.map(([day,week,nf,weight,status,line])=>[day?date(day):'—',week??'—',nf??'—',kg(weight),status,String(line)]));
+      archive.bioreverse.map(([day,week,nf,weight,status,line])=>[day?date(day):'—',week??'—',nf??'—',kg(weight),status,String(line)]));
   }
   function renderIndcom(){
     const month=el('month').value;
@@ -740,7 +772,17 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       }
       return node;
     };
+    const scopedMtrs = live.filter(record => (month==='all'||record.date.startsWith(month)) &&
+      (week==='all'||liveWeek(record.date)===week) && (!day||record.date===day));
+    const mtrCost = sumRecorded(scopedMtrs.map(item=>item.cents));
+    const unrated = scopedMtrs.filter(item=>item.cents===null).length;
     el('operatingCards').replaceChildren(
+      card('Valor estimado pelos MTRs',paidText(mtrCost),[
+        scopedMtrs.length+' MTRs concluídos · '+kg(scopedMtrs.reduce((sum,item)=>sum+Math.round(item.weight*100),0))+' kg',
+        ...costCompanies.map(({key,label})=>label+': '+paidText(sumRecorded(scopedMtrs.filter(item=>item.carrier.toLowerCase()===key).map(item=>item.cents)))),
+        ...(unrated ? [unrated+' MTR(s) sem tarifa informada'] : []),
+        'Peso × tarifa por kg. Consulte a nota fiscal para o valor cobrado.'
+      ]),
       card('Roupa triada · CRM GAO',triaged==null?'Sem dados':kg(triaged)+' kg'),
       ...companies.map(({rate},index)=>card(
         (index===0?'Indicom':'Bioreverse')+' · custo mensal por kg de roupa triada',perKg(finance.companies[index].cost),
@@ -786,9 +828,10 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     };
     const pdfs=()=>selected.flatMap(r=>[
       ...r.pdf.map(([n,os,p,archive,status])=>[
-        date(r.d),r.w,'INDCOM',archive?[n,archive,status].filter(Boolean).join(' · '):evidence('indcom',n),os??'—',kg(p)
+        date(r.d),r.w,'INDCOM',status?[n,archive,status].filter(Boolean).join(' · '):evidence('indcom',n),os??'—',kg(p)
       ]),
-      ...(r.bio?[[date(r.d),r.w,'BIOREVERSE',bioEvidence(r),'—',kg(r.bio[1])]]:[])
+      ...(newBio.get(r.d)?.map(([number,weight])=>[date(r.d),r.w,'BIOREVERSE',number+' · MTR concluído','—',kg(weight)]) ??
+        (r.bio?[[date(r.d),r.w,'BIOREVERSE',bioEvidence(r),'—',kg(r.bio[1])]]:[]))
     ]);
     el('cards').replaceChildren(...[0,6,8,10,11].map(i=>{
       const card=document.createElement('button');

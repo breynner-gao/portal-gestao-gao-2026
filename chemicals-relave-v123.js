@@ -22,7 +22,15 @@ function weekNo(date){const d=new Date(date+'T12:00:00'),jan=new Date(d.getFullY
 function saveEntry(x){const st=state();st.entries=Array.isArray(st.entries)?st.entries:[];st.entries.push({...x,id:stableId(x,st.entries.length),savedAt:x.savedAt||new Date().toISOString(),week:x.week||weekNo(x.date)});st.updatedAt=new Date().toISOString();localStorage.setItem(STORE,JSON.stringify(st))}
 function wasteState(){try{const s=JSON.parse(localStorage.getItem(WASTE_STORE)||'{}');return {entries:Array.isArray(s.entries)?s.entries:[],deleted:Array.isArray(s.deleted)?s.deleted:[],updatedAt:s.updatedAt||''}}catch{return {entries:[],deleted:[],updatedAt:''}}}
 function wasteRows(){const s=wasteState();return s.entries.filter(x=>!s.deleted.includes(x.id)).map(x=>wasteCalc(x)).sort((a,b)=>String(a.date).localeCompare(String(b.date)))}
-function wasteCalc(x){const kg=n(x.wasteKg),price=n(x.contractedPrice),billed=n(x.billedValue),washed=n(x.washedKg),expected=kg*price;return {...x,wasteKg:kg,contractedPrice:price,billedValue:billed,washedKg:washed,calculatedValue:expected,billingInputsReady:price>0&&x.billedValue!=null&&String(x.billedValue).trim()!=='',difference:billed-expected,costPerWashedKg:washed?billed/washed:null,percentTriaged:n(x.totalSorted)?kg/n(x.totalSorted):null}}
+function wasteCalc(x){
+ const mtr=window.GAO_WASTE_MTR_VALUE.estimate(x);
+ const kg=n(x.wasteKg),billed=n(x.billedValue),washed=n(x.washedKg);
+ const calculatedValue=mtr.cents==null?null:mtr.cents/100;
+ const billedRecorded=x.billedValue!=null&&String(x.billedValue).trim()!==''&&(billed>0||x.invoice||x.billingStatus==='VALIDADO');
+ return {...x,mtr,wasteKg:kg,washedKg:washed,calculatedValue,billedRecorded,
+  billingInputsReady:calculatedValue!==null&&billedRecorded,difference:calculatedValue===null?null:billed-calculatedValue,
+  costPerWashedKg:washed&&billedRecorded?billed/washed:null,percentTriaged:n(x.totalSorted)?kg/n(x.totalSorted):null};
+}
 function saveWaste(x){const s=wasteState();s.entries.push({...x,id:x.id||crypto.randomUUID?.()||`waste-${Date.now()}-${s.entries.length}`,savedAt:x.savedAt||new Date().toISOString()});s.updatedAt=new Date().toISOString();localStorage.setItem(WASTE_STORE,JSON.stringify(s))}
 function updateWaste(id,x){const s=wasteState();s.entries=s.entries.map(r=>r.id===id?{...r,...x,id}:r);s.updatedAt=new Date().toISOString();localStorage.setItem(WASTE_STORE,JSON.stringify(s))}
 function deleteWaste(id){const s=wasteState();if(!s.deleted.includes(id))s.deleted.push(id);s.updatedAt=new Date().toISOString();localStorage.setItem(WASTE_STORE,JSON.stringify(s))}
@@ -189,13 +197,13 @@ function wasteInput(label,id,type='number'){return `<label>${label}<input id="wa
 function wasteSelect(label,id,options){return `<label>${label}<select id="waste-${id}">${options.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>`}
 function wasteTabs(tab){return `<div class="waste-tabs"><button data-waste-tab="dash" class="${tab==='dash'?'active':''}">Painel de resíduos</button><button data-waste-tab="launch" class="${tab==='launch'?'active':''}">Novo lançamento</button><button data-waste-tab="hist" class="${tab==='hist'?'active':''}">Histórico de resíduos</button></div>`}
 function wastePanel(){
- const rows=wasteRows(),valid=rows.filter(x=>x.billingStatus==='VALIDADO'),totalBilled=valid.reduce((a,x)=>a+n(x.billedValue),0),totalWaste=valid.reduce((a,x)=>a+n(x.wasteKg),0),totalWashed=valid.reduce((a,x)=>a+n(x.washedKg),0),tri=valid.reduce((a,x)=>a+n(x.totalSorted),0),pending=rows.filter(x=>x.billingStatus!=='VALIDADO').length,envPending=rows.filter(x=>x.environmentStatus!=='COMPROVADO').length;
+ const rows=wasteRows(),valid=rows.filter(x=>x.billingStatus==='VALIDADO'),totalBilled=valid.reduce((a,x)=>a+n(x.billedValue),0),totalWaste=valid.reduce((a,x)=>a+n(x.wasteKg),0),totalWashed=valid.reduce((a,x)=>a+n(x.washedKg),0),tri=valid.reduce((a,x)=>a+n(x.totalSorted),0),pending=rows.filter(x=>!x.mtr.valid&&x.billingStatus!=='VALIDADO').length,envPending=rows.filter(x=>!x.mtr.valid).length;
  return `${wasteTabs('dash')}<section class="waste-card waste-audit">
   <h2>Painel de resíduos</h2>
   <p class="waste-sub">Histórico documental de resíduos</p>
   <p class="waste-sub" data-waste-audit-status role="status">Carregando o histórico de resíduos…</p>
   <div data-waste-audit-content></div>
-  </section>${rows.length?`<details class="waste-card"><summary>Indicadores dos lançamentos atuais</summary><div class="waste-ey">RESÍDUOS INFECTANTES • MEDIÇÃO E FATURAMENTO</div><h3>Faturamento e destinação</h3><div class="waste-sub">Relave e lixo são controlados separadamente. O custo consolidado considera apenas cobranças validadas.</div><div class="waste-grid"><div class="waste-kpi"><span>Valor validado</span><strong>R$ ${fmt(totalBilled)}</strong></div><div class="waste-kpi"><span>Kg de lixo validado</span><strong>${fmt(totalWaste)} kg</strong></div><div class="waste-kpi"><span>Kg de roupa lavada</span><strong>${fmt(totalWashed)} kg</strong></div><div class="waste-kpi"><span>Custo lixo/kg lavado</span><strong>${totalWashed?`R$ ${fmt(totalBilled/totalWashed,4)}`:'Não apurado'}</strong></div><div class="waste-kpi"><span>% lixo/triagem</span><strong>${tri?fmt(totalWaste/tri*100)+'%':'Não apurado'}</strong></div></div><div class="waste-section"><h3>Conferência por empresa</h3><div style="overflow:auto"><table class="waste-table"><thead><tr><th>Empresa</th><th>Kg</th><th>Valor validado</th><th>Preço médio/kg</th><th>Registros</th></tr></thead><tbody>${wasteDefaultCompanies.map(company=>{const list=valid.filter(x=>x.company===company),kg=list.reduce((a,x)=>a+n(x.wasteKg),0),value=list.reduce((a,x)=>a+n(x.billedValue),0);return `<tr><td>${company}</td><td>${fmt(kg)}</td><td>R$ ${fmt(value)}</td><td>${kg?`R$ ${fmt(value/kg,4)}`:'—'}</td><td>${list.length}</td></tr>`}).join('')}</tbody></table></div></div><div class="waste-note">Pendências de faturamento: <b>${pending}</b> • Coletas sem comprovação SEMAD/SINIR: <b>${envPending}</b>. A validação ambiental não altera o cálculo do relave.</div></details>`:''}`
+  </section>${rows.length?`<details class="waste-card"><summary>Indicadores dos lançamentos atuais</summary><div class="waste-ey">RESÍDUOS INFECTANTES • MEDIÇÃO E FATURAMENTO</div><h3>Faturamento e destinação</h3><div class="waste-sub">Relave e lixo são controlados separadamente. O custo consolidado considera apenas cobranças validadas.</div><div class="waste-grid"><div class="waste-kpi"><span>Valor validado</span><strong>R$ ${fmt(totalBilled)}</strong></div><div class="waste-kpi"><span>Kg de lixo validado</span><strong>${fmt(totalWaste)} kg</strong></div><div class="waste-kpi"><span>Kg de roupa lavada</span><strong>${fmt(totalWashed)} kg</strong></div><div class="waste-kpi"><span>Custo lixo/kg lavado</span><strong>${totalWashed?`R$ ${fmt(totalBilled/totalWashed,4)}`:'Não apurado'}</strong></div><div class="waste-kpi"><span>% lixo/triagem</span><strong>${tri?fmt(totalWaste/tri*100)+'%':'Não apurado'}</strong></div></div><div class="waste-section"><h3>Conferência por empresa</h3><div style="overflow:auto"><table class="waste-table"><thead><tr><th>Empresa</th><th>Kg</th><th>Valor validado</th><th>Preço médio/kg</th><th>Registros</th></tr></thead><tbody>${wasteDefaultCompanies.map(company=>{const list=valid.filter(x=>x.company===company),kg=list.reduce((a,x)=>a+n(x.wasteKg),0),value=list.reduce((a,x)=>a+n(x.billedValue),0);return `<tr><td>${company}</td><td>${fmt(kg)}</td><td>R$ ${fmt(value)}</td><td>${kg?`R$ ${fmt(value/kg,4)}`:'—'}</td><td>${list.length}</td></tr>`}).join('')}</tbody></table></div></div><div class="waste-note">Lançamentos pendentes: <b>${pending}</b> • Coletas sem MTR concluído: <b>${envPending}</b>. A validação ambiental não altera o cálculo do relave.</div></details>`:''}`
 }
 function wasteLaunch(editId){
   const r=editId?wasteRows().find(x=>x.id===editId):null;
@@ -208,6 +216,7 @@ function wasteLaunch(editId){
       <label>PDF do MTR emitido<input id="waste-mtr-document" type="file" accept=".pdf,application/pdf"></label>
       <p><a href="https://mtr.meioambiente.go.gov.br/" target="_blank" rel="noopener">Abrir MTR-GO para emitir</a></p>
     </div>
+    <p id="waste-mtr-validation" class="waste-sub" role="status"></p>
     <p id="waste-mtr-status" class="waste-sub" role="status">${r?.mtrAttachment?'PDF do MTR já vinculado. Anexe outro PDF para substituir.':'Anexe o PDF para preencher os dados do manifesto.'}</p>
   </div>
   <div class="waste-form">
@@ -218,7 +227,7 @@ function wasteLaunch(editId){
     ${wasteInput('Peso declarado no MTR (kg)','manifestKg')}
     ${wasteInput('Peso medido na coleta (kg)','wasteKg')}
     ${wasteSelect('Sistema ambiental','environmentSystem',[['SEMAD','SEMAD'],['SINIR','SINIR']])}
-    ${wasteSelect('Situação ambiental','environmentStatus',[['NAO_LANCADO','Não lançado'],['LANCADO','Lançado'],['COMPROVADO','Comprovado'],['DIVERGENTE','Com divergência']])}
+    ${wasteSelect('Situação ambiental','environmentStatus',[['NAO_LANCADO','Não lançado'],['LANCADO','Lançado / concluído pelo MTR'],['COMPROVADO','Comprovado'],['DIVERGENTE','Com divergência']])}
     ${wasteInput('Data de emissão do MTR','environmentDate','date')}
     ${wasteInput('Responsável pela emissão','environmentResponsible','text')}
   </div>
@@ -228,17 +237,18 @@ function wasteLaunch(editId){
       ${wasteInput('Kg no comprovante da coletora','documentKg')}${wasteInput('Kg de roupa lavada','washedKg')}
       ${wasteInput('Preço contratado por kg','contractedPrice')}${wasteInput('Valor cobrado','billedValue')}
       ${wasteInput('Número da nota fiscal','invoice','text')}
-      ${wasteSelect('Situação do faturamento','billingStatus',[['PENDENTE','Pendente'],['VALIDADO','Validado'],['DIVERGENTE','Divergente'],['RECUSADO','Recusado']])}
+      ${wasteSelect('Situação do faturamento','billingStatus',[['PENDENTE','Aguardando nota fiscal'],['VALIDADO','Cobrança validada'],['DIVERGENTE','Divergente'],['RECUSADO','Recusado']])}
       <label>Comprovante da coletora (PDF, imagem ou XLSX)<input id="waste-document" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx"></label>
     </div>
     <div class="waste-auto">
-      <div><span>Valor calculado</span><b id="waste-calculated">Não apurado</b></div>
+      <div><span>Valor estimado da coleta</span><b id="waste-calculated">Não apurado</b></div>
       <div><span>Diferença da cobrança</span><b id="waste-difference">Não apurada</b></div>
       <div><span>Custo por kg lavado</span><b id="waste-cost">Não apurado</b></div>
       <div><span>% lixo/triagem</span><b id="waste-percent">Não apurado</b></div>
     </div>
   </details>
   <div class="waste-form"><label>Observações<textarea id="waste-notes"></textarea></label></div>
+  <p id="waste-rate-note" class="waste-sub"></p>
   <p id="waste-save-status" aria-live="polite"></p>
   <div class="waste-actions"><button class="waste-btn" data-waste-cancel>${r?'Cancelar':'Voltar'}</button>
   <button class="waste-btn waste-primary" id="waste-save">${r?'Salvar alterações':'Salvar lançamento'}</button></div></div>`;
@@ -259,7 +269,7 @@ return `${wasteTabs('hist')}<div class="waste-card"><div class="waste-ey">HISTÓ
   <p class="waste-sub" data-waste-pre-note-message role="status">Compare data e peso com as coletas já lançadas.</p>
   <div data-waste-pre-note-results></div>
 </section>
-<div style="overflow:auto"><table class="waste-table"><thead><tr><th>Data</th><th>Empresa</th><th>Kg lixo</th><th>Kg triagem</th><th>Kg Forms</th><th>Kg MTR</th><th>Kg comprovante</th><th>Preço/kg</th><th>Calculado</th><th>Cobrado</th><th>Diferença</th><th>Faturamento</th><th>Ambiental</th><th>Protocolo</th><th>Ações</th></tr></thead><tbody>${rows.map(r=>`<tr data-waste-history-id="${esc(r.id)}"><td>${String(r.date||'').split('-').reverse().join('/')}</td><td>${esc(r.company)}</td><td>${fmt(r.wasteKg)}</td><td>${fmt(r.totalSorted)}</td>${['formsKg','manifestKg','documentKg'].map(key=>`<td>${r[key]==null||r[key]===''?'—':fmt(n(r[key]))}</td>`).join('')}<td>R$ ${fmt(r.contractedPrice,4)}</td><td>R$ ${fmt(r.calculatedValue)}</td><td>R$ ${fmt(r.billedValue)}</td><td class="${r.billingInputsReady?(Math.abs(r.difference)>0.01?'waste-bad':'waste-ok'):''}">${r.billingInputsReady?'R$ '+fmt(r.difference):'—'}</td><td><span class="waste-status ${r.billingStatus==='VALIDADO'?'waste-ok':r.billingStatus==='DIVERGENTE'?'waste-bad':''}">${esc(r.billingStatus||'PENDENTE')}</span></td><td><span class="waste-status ${r.environmentStatus==='COMPROVADO'?'waste-ok':r.environmentStatus==='DIVERGENTE'?'waste-bad':''}">${esc(r.environmentStatus||'NÃO LANÇADO')}</span></td><td>${esc(r.environmentProtocol||'—')} <small class="waste-status waste-ok" data-waste-weight-review></small></td><td>${r.mtrAttachment?.path?`<button class="waste-btn" data-waste-mtr="${esc(r.id)}">PDF do MTR</button>`:''}${r.attachment?.path?`<button class="waste-btn" data-waste-doc="${esc(r.id)}">Comprovante</button>`:''}<button class="waste-btn" data-waste-edit="${esc(r.id)}">Editar</button><button class="waste-btn" data-waste-del="${esc(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="15">Nenhuma coleta de lixo lançada.</td></tr>'}</tbody></table></div></div>`}
+<div style="overflow:auto"><table class="waste-table"><thead><tr><th>Data</th><th>Empresa</th><th>Kg lixo</th><th>Kg triagem</th><th>Kg Forms</th><th>Kg MTR</th><th>Kg comprovante</th><th>Preço/kg</th><th>Estimado</th><th>Cobrado</th><th>Diferença</th><th>Faturamento</th><th>Ambiental</th><th>Protocolo</th><th>Ações</th></tr></thead><tbody>${rows.map(r=>`<tr data-waste-history-id="${esc(r.id)}"><td>${String(r.date||'').split('-').reverse().join('/')}</td><td>${esc(r.company)}</td><td>${fmt(r.wasteKg)}</td><td>${fmt(r.totalSorted)}</td>${['formsKg','manifestKg','documentKg'].map(key=>`<td>${r[key]==null||r[key]===''?'—':fmt(n(r[key]))}</td>`).join('')}<td>${r.mtr.rate==null?'—':'R$ '+fmt(r.mtr.rate,4)}</td><td>${r.calculatedValue==null?'—':'R$ '+fmt(r.calculatedValue)}</td><td>${r.billedRecorded?'R$ '+fmt(r.billedValue):'—'}</td><td class="${r.billingInputsReady?(Math.abs(r.difference)>0.01?'waste-bad':'waste-ok'):''}">${r.billingInputsReady?'R$ '+fmt(r.difference):'—'}</td><td><span class="waste-status ${r.billingStatus==='VALIDADO'?'waste-ok':['DIVERGENTE','RECUSADO'].includes(r.billingStatus)?'waste-bad':''}">${esc((!r.billingStatus||r.billingStatus==='PENDENTE')&&r.mtr.valid?(r.invoice?'NF em conferência':'NF não lançada'):r.billingStatus||'PENDENTE')}</span></td><td><span class="waste-status ${r.mtr.valid?'waste-ok':r.environmentStatus==='DIVERGENTE'?'waste-bad':''}">${esc(r.mtr.valid?'MTR concluído':r.environmentStatus||'NÃO LANÇADO')}</span></td><td>${esc(r.environmentProtocol||'—')} <small class="waste-status waste-ok" data-waste-weight-review></small></td><td>${r.mtrAttachment?.path?`<button class="waste-btn" data-waste-mtr="${esc(r.id)}">PDF do MTR</button>`:''}${r.attachment?.path?`<button class="waste-btn" data-waste-doc="${esc(r.id)}">Comprovante</button>`:''}<button class="waste-btn" data-waste-edit="${esc(r.id)}">Editar</button><button class="waste-btn" data-waste-del="${esc(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="15">Nenhuma coleta de lixo lançada.</td></tr>'}</tbody></table></div></div>`}
 function bindWasteLaunch(root,editId){
   const original=editId?wasteRows().find(row=>row.id===editId):null;
   const ids=['date','company','responsible','invoice','wasteKg','totalSorted','formsKg','manifestKg','documentKg','washedKg',
@@ -271,13 +281,16 @@ function bindWasteLaunch(root,editId){
   el('manifestKg').step='any';
   const recalc=()=>{
     const x=fields(),c=wasteCalc(x);
-    const calculated=n(x.wasteKg)>0&&n(x.contractedPrice)>0;
+    const calculated=c.calculatedValue!==null;
+    el('mtr-validation').textContent=c.mtr.valid?'MTR concluído. O peso e o valor estimado entram no painel ao salvar.':'O MTR fica concluído ao informar protocolo e peso com situação Lançado ou Comprovado.';
+    el('rate-note').textContent=c.mtr.rate!==null&&!n(x.contractedPrice)
+      ?'Tarifa de referência usada: R$ '+fmt(c.mtr.rate)+' por kg. Informe a tarifa da coleta se for diferente.' : '';
     el('calculated').textContent=calculated?'R$ '+fmt(c.calculatedValue):'Não apurado';
-    el('difference').textContent=calculated&&x.billedValue!==''?'R$ '+fmt(c.difference):'Não apurada';
+    el('difference').textContent=c.billingInputsReady?'R$ '+fmt(c.difference):'Não apurada';
     el('cost').textContent=x.billedValue===''||c.costPerWashedKg==null?'Não apurado':'R$ '+fmt(c.costPerWashedKg,4);
     el('percent').textContent=!n(x.wasteKg)||c.percentTriaged==null?'Não apurado':fmt(c.percentTriaged*100,2)+'%';
   };
-  ['wasteKg','totalSorted','washedKg','contractedPrice','billedValue'].forEach(id=>el(id).addEventListener('input',recalc));
+  ['wasteKg','manifestKg','totalSorted','washedKg','contractedPrice','billedValue','date','company','environmentStatus','environmentProtocol','billingStatus','invoice'].forEach(id=>el(id).addEventListener('input',recalc));
   recalc();
   const button=el('save'),status=el('save-status'),mtr=el('mtr-document');
   const edited=new Set(),imported=new Map();
@@ -319,10 +332,10 @@ function bindWasteLaunch(root,editId){
     if(reading||saving) return;
     const x=fields();
     status.textContent='';
-    if(!x.date||!x.company||(!n(x.wasteKg)&&!n(x.manifestKg))){
+    if(!x.date||!x.company||(!n(x.wasteKg)&&!n(x.manifestKg)&&!(x.manifestKg!==''&&window.GAO_WASTE_MTR_VALUE.estimate(x).valid))){
       status.textContent='Informe a data da coleta, a empresa e pelo menos um peso da coleta ou do MTR.';return;
     }
-    if(x.billingStatus==='VALIDADO'&&(!n(x.wasteKg)||!n(x.contractedPrice)||!n(x.washedKg)||x.billedValue==='')){
+    if(x.billingStatus==='VALIDADO'&&(!n(x.wasteKg)||!window.GAO_WASTE_MTR_VALUE.estimate(x).rate||!n(x.washedKg)||x.billedValue==='')){
       el('more').open=true;
       status.textContent='Para validar o faturamento, informe peso medido, preço, peso de roupa lavada e valor cobrado.';return;
     }
