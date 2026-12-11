@@ -1,3 +1,4 @@
+import { collectionEvents, collectionIntervals, weeklyCollectionIntervals } from './waste-collection-intervals-v1.mjs?v=1';
 import { annualChartRows, mountWasteChart } from './waste-audit-chart-v1.mjs?v=10';
 
 const references = {
@@ -189,6 +190,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     } catch { return null; }
   };
   const annual=includeLiveMtrDocuments(archive,live,liveWeek);
+  const intervals=collectionIntervals(collectionEvents(archive,live,globalThis.GAO_WASTE_MTR_VALUE.estimate),data,liveWeek);
   const newBio = new Map();
   for (const [day,week,protocol,weight] of (annual?.bioreverse.slice(archive.bioreverse.length) ?? [])) {
     if (!newBio.has(day)) newBio.set(day,[]);
@@ -227,6 +229,12 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       <h4 id="wa-weeklyCostsTitle">Custo estimado por semana ISO</h4>
       <div id="wa-weeklyCostsTable" class="waste-audit-scroll"></div>
       <p class="waste-sub">Os valores em reais vêm dos MTRs concluídos no recorte. O custo por kg requer peso de roupa triada do CRM nas datas das coletas e tarifa em todos os MTRs da semana.</p>
+    </section>
+    <section id="wa-intervalCosts" aria-labelledby="wa-intervalTitle" hidden>
+      <h4 id="wa-intervalTitle">Triagem e custo entre coletas por semana ISO</h4>
+      <p class="waste-sub">A triagem de cada coleta soma os dias após a coleta anterior até o dia da coleta atual, seguindo a ordem das duas empresas. O intervalo pertence à semana em que a coleta termina. A linha GAO mostra a triagem e o lixo registrados na semana do CRM.</p>
+      <div id="wa-intervalTable" class="waste-audit-scroll"></div>
+      <details><summary>Conferir intervalos de coleta</summary><div id="wa-intervalDetails" class="waste-audit-scroll"></div></details>
     </section>
     <p id="wa-operatingNote" class="waste-sub"></p>
     <button type="button" id="wa-editBudget" hidden>Definir orçamento mensal</button>
@@ -854,6 +862,24 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       (week==='all'||liveWeek(record.date)===week) && (!day||record.date===day));
     const mtrCost = sumRecorded(scopedMtrs.map(item=>item.cents));
     const unrated = scopedMtrs.filter(item=>item.cents===null).length;
+    const intervalSection=el('intervalCosts');
+    intervalSection.hidden=month==='all'&&week==='all';
+    if (!intervalSection.hidden) {
+      const closed=intervals.filter(interval=>(month==='all'||interval.date.startsWith(month))&&(week==='all'||interval.week===week));
+      const observed=data.filter(row=>(month==='all'||row.d.startsWith(month))&&(week==='all'||row.w===week));
+      const showWeek=value=>value?.replace(/^(\d{4})-S(\d+)$/,'S$2/$1')??'—';
+      const rateText=value=>value==null?'—':rateFormat.format(value);
+      const summary=weeklyCollectionIntervals(closed,observed);
+      table(el('intervalTable'),['Semana ISO','Empresa / fonte','Roupa triada (kg)','Lixo (kg)','Lixo / triagem','Custo estimado','R$/kg de lixo','R$/kg de roupa triada','Cobertura'],
+        summary.flatMap(row=>[
+          [showWeek(row.week),'GAO · CRM',kg(row.gaotriaged),kg(row.gaowaste),rateText(row.gaorate),'—','—','—',row.gaodays+' dias registrados'],
+          ...row.carriers.map(item=>[showWeek(row.week),item.carrier,kg(item.triaged),kg(item.waste),rateText(item.rate),paidText(item.cost),perKg(item.perWasteKg),perKg(item.perTriagedKg),
+            [item.pending?item.pending+' intervalo(s) a conferir':item.waste==null?'Sem coleta registrada':'Intervalos apurados',item.unrated?item.unrated+' MTR(s) sem tarifa':''].filter(Boolean).join(' · ')])
+        ]));
+      table(el('intervalDetails'),['Semana ISO','De','Até (coleta)','Coletora(s)','Roupa triada (kg)','Lixo (kg)','Custo estimado','Conferência'],
+        closed.map(row=>[showWeek(row.week),row.start?date(row.start):'—',date(row.date),[...new Set(row.items.map(item=>item.carrier))].join(' + '),
+          kg(row.triaged),kg(sumRecorded(row.items.map(item=>item.weight))),paidText(sumRecorded(row.items.map(item=>item.cents))),row.reason||'Intervalo apurado']));
+    }
     const weeklySection=el('weeklyCosts');
     weeklySection.hidden=month==='all'&&week==='all';
     if(!weeklySection.hidden){
