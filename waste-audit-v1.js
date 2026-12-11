@@ -83,18 +83,19 @@ function bind(root){
     try{
       const query='/rest/v1/waste_audit_history?id=eq.2026-06-a-2026-11&select=records,indcom_audit,billing_titles,documents';
       const stateQuery='/rest/v1/chemical_portal_state?state_key=eq.gao.chemicals.waste.v1&select=payload';
-      const [response,{mountAudit},budgets,liveCollections]=await Promise.all([
+      const [response,{mountAudit},budgets,liveCollections,semandRecords]=await Promise.all([
         fetch(project+query,{headers:headers()}),
-        import('/waste-audit-panel-v1.mjs?v=25'),
+        import('/waste-audit-panel-v1.mjs?v=26'),
         readBudgets().catch(()=>null),
         fetch(project+stateQuery,{headers:headers(),cache:'no-store'})
-          .then(async result=>result.ok ? (await result.json())[0]?.payload ?? null : null).catch(()=>null)
+          .then(async result=>result.ok ? (await result.json())[0]?.payload ?? null : null).catch(()=>null),
+        loadAuditSource('semand').catch(()=>null)
       ]);
       if(!response.ok) throw Error('Não foi possível consultar o histórico de resíduos.');
       const [history]=await response.json();
       if(!history) throw Error('Histórico indisponível para este perfil.');
       if(!content.isConnected) return;
-      mountAudit(content,history,downloadHistoricalDocument,loadAuditSource,budgets,saveBudget,liveCollections);
+      mountAudit(content,history,downloadHistoricalDocument,loadAuditSource,budgets,saveBudget,liveCollections,semandRecords);
       status.hidden=true;
     }catch(error){
       if(!content.isConnected) return;

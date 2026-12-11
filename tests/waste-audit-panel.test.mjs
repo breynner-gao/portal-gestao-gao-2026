@@ -26,3 +26,32 @@ test('cartão documental usa o manifesto anual no lugar da linha antiga e inclui
   assert.equal(panelRowsWithIndcomDocuments(records,null)[0].v[6],36260);
   assert.equal(panelRowsWithIndcomDocuments(records,null)[1].v[6],null);
 });
+
+test('preenche os três custos com MTRs quando não há baixas e prefere pagamento confirmado', async () => {
+  const {operatingMetrics}=await import('../waste-audit-panel-v1.mjs');
+  const rows=[{d:'2026-11-05',crm_triage:[0,41145079]}];
+  const live=[{date:'2026-11-05',carrier:'INDCOM',cents:441167},{date:'2026-11-06',carrier:'BIOREVERSE',cents:189397}];
+  const metrics=operatingMetrics(rows,null,false,live);
+  assert.deepEqual(metrics.companies.map(company=>company.cost.toFixed(4)),['0.0107','0.0046']);
+  assert.equal(metrics.totalCost.toFixed(4),'0.0153');
+  assert.equal(metrics.totalPaid,null);
+  assert.equal(metrics.totalEstimated,true);
+  const paid=operatingMetrics(rows,{indcom:[['2026-12-01',520366]]},false,live);
+  assert.equal(paid.companies[0].amount,520366);
+  assert.equal(paid.companies[0].estimated,false);
+  assert.equal(paid.totalAmount,709763);
+});
+
+test('SE​MAD inclui lançados no histórico sem duplicar protocolos da exportação', async () => {
+  const {mergeSemadMtrs}=await import('../waste-audit-panel-v1.mjs');
+  const date='2026-11-05';
+  const rows=[{d:date,v:[0,0,0,36260,null]}];
+  const semand=[[date,'002611006703','INDCOM','Grupo A','Salvo',null,36260,null]];
+  const launched=[{date,carrier:'INDCOM',protocol:'2611006703',system:'SEMAD',weight:362.6},
+    {date,carrier:'BIOREVERSE',protocol:'2611006704',system:'SEMAD',weight:100},
+    {date,carrier:'INDCOM',protocol:'2611006705',system:'SINIR',weight:90}];
+  const merged=mergeSemadMtrs(rows,semand,launched);
+  assert.equal(merged.added.length,1);
+  assert.equal(merged.rows[0].v[3],36260);
+  assert.equal(merged.rows[0].v[4],10000);
+});

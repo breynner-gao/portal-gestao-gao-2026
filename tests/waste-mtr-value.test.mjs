@@ -26,3 +26,12 @@ test('pesos novos entram nos documentos do painel e não repetem o arquivo hist�
   assert.equal(panelRowsWithIndcomDocuments([],extended).find(row=>row.d==='2026-12-09').v[6],31370);
   assert.equal(archive.indicom.length,1);
 });
+
+test('protocolo SEMAD salvo fica lançado automaticamente, preservando divergências', () => {
+  const {environmentalStatus}=globalThis.GAO_WASTE_MTR_VALUE;
+  const mtr={...launched,environmentSystem:'SEMAD',environmentStatus:'NAO_LANCADO'};
+  assert.equal(environmentalStatus(mtr),'LANCADO');
+  assert.equal(estimate(mtr).valid,true);
+  assert.equal(environmentalStatus({...mtr,environmentStatus:'DIVERGENTE'}),'DIVERGENTE');
+  assert.equal(environmentalStatus({...mtr,environmentSystem:'SINIR'}),'NAO_LANCADO');
+});

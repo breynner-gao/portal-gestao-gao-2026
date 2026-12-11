@@ -29,29 +29,51 @@ const costCompanies=[
 const totalCostSeries=costCompanies.length;
 const costSeriesLabel=index=>costCompanies[index]?.label??'Indicom + Bioreverse';
 const perSeries=(metrics,index)=>index===totalCostSeries
-  ?{paid:metrics.totalPaid,cost:metrics.totalCost,titles:metrics.companies.flatMap(company=>company.titles)}
+  ?{paid:metrics.totalPaid,cost:metrics.totalCost,amount:metrics.totalAmount,estimated:metrics.totalEstimated,
+    costWeight:metrics.totalCostWeight,titles:metrics.companies.flatMap(company=>company.titles)}
   :metrics.companies[index];
 
-export function operatingMetrics(rows,payments,weekly){
+export function operatingMetrics(rows,payments,weekly,live=[]){
   const triaged=sumRecorded(rows.map(row=>row.crm_triage?.[1]));
-  const months=new Set(rows.filter(row=>row.crm_triage?.[1]!=null).map(row=>row.d.slice(0,7)));
+  const weights=new Map();
+  for (const row of rows) {
+    const weight=row.crm_triage?.[1];
+    if (weight>0) {
+      const month=row.d.slice(0,7);
+      weights.set(month,(weights.get(month)??0)+weight);
+    }
+  }
+  const coveredMonths=new Set();
   const companies=costCompanies.map((company,index)=>{
     const waste=sumRecorded(rows.map(row=>row.documentWeights?.[index]));
-    const titles=weekly?[]:(payments?.[company.key]??[]).filter(([due])=>months.has(competenceFor(due)));
+    const titles=weekly?[]:(payments?.[company.key]??[]).filter(([due])=>weights.has(competenceFor(due)));
     const paid=sumRecorded(titles.map(([,cents])=>cents));
+    const amounts=[];
+    if (!weekly) for (const [month,weight] of weights) {
+      const actual=sumRecorded(titles.filter(([due])=>competenceFor(due)===month).map(([,cents])=>cents));
+      const estimate=sumRecorded(live.filter(row=>row.date.startsWith(month)&&row.carrier.toLowerCase()===company.key).map(row=>row.cents));
+      const amount=actual??estimate;
+      if (amount!=null) {
+        coveredMonths.add(month);
+        amounts.push({amount,weight,estimated:actual==null});
+      }
+    }
+    const amount=sumRecorded(amounts.map(row=>row.amount));
+    const costWeight=amounts.reduce((sum,row)=>sum+row.weight,0);
     return {
       rate:waste!=null&&triaged>0?waste/triaged:null,
-      paid,
+      paid,amount,costWeight,estimated:amounts.some(row=>row.estimated),
       titles:titles.map(([due,cents])=>({company,due,cents})),
-      cost:paid!=null&&triaged>0?paid/triaged:null,
+      cost:amount!=null&&costWeight>0?amount/costWeight:null,
       months:new Set(titles.map(([due])=>competenceFor(due))).size,
     };
   });
+  const totalAmount=sumRecorded(companies.map(company=>company.amount));
+  const totalCostWeight=[...coveredMonths].reduce((sum,month)=>sum+weights.get(month),0);
   return {
-    triaged,
-    companies,
+    triaged,companies,totalAmount,totalCostWeight,totalEstimated:companies.some(company=>company.estimated),
     totalPaid:sumRecorded(companies.map(company=>company.paid)),
-    totalCost:sumRecorded(companies.map(company=>company.cost)),
+    totalCost:totalAmount!=null&&totalCostWeight>0?totalAmount/totalCostWeight:null
   };
 }
 
@@ -114,7 +136,25 @@ export function includeLiveMtrDocuments(annual, live, weekFor) {
   return {...annual,indicom,bioreverse};
 }
 
-export function mountAudit(root,history,downloadDocument,loadSource,budgets=null,saveBudget,liveCollections=null){
+export function mergeSemadMtrs(rows, semand, live) {
+  const byDate = new Map(rows.map(row=>[row.d,{...row,v:row.v.slice()}]));
+  const ids = new Set((semand ?? []).map(item=>String(item[1]).trim().replace(/^0+/,'')));
+  const added=[];
+  for (const item of live) {
+    const column=item.carrier==='INDCOM'?3:item.carrier==='BIOREVERSE'?4:null;
+    const id=item.protocol.replace(/^0+/,'');
+    const row=byDate.get(item.date);
+    if (item.system!=='SEMAD'||column===null||!row||ids.has(id)) continue;
+    if (semand==null && rows.find(original=>original.d===item.date)?.v[column]>0) continue;
+    ids.add(id);
+    const weight=Math.round(item.weight*100);
+    row.v[column]=(row.v[column]??0)+weight;
+    added.push([item.date,item.protocol,item.carrier,'Histórico de coletas','Lançado no Histórico',null,weight,null]);
+  }
+  return {rows:[...byDate.values()],added};
+}
+
+export function mountAudit(root,history,downloadDocument,loadSource,budgets=null,saveBudget,liveCollections=null,semandRecords=null){
   const {records:data,indcom_audit:indcomAudit,billing_titles:billingTitles,documents:attachmentNames}=history;
   const live = globalThis.GAO_WASTE_MTR_VALUE.records(liveCollections);
   const archive = attachmentNames.annual2026;
@@ -257,7 +297,13 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   const kg=x=>x===null?'—':nf.format(x/100);
   const date=s=>s.split('-').reverse().join('/');
   const monthName=s=>new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(s+'-01T12:00:00Z'));
-  const periodRows=panelRowsWithIndcomDocuments(annual ? [...new Map([...data,...documented].map(row=>[row.d,row])).values()] : data,annual);
+  const scopedDates=new Map([...data,...documented].map(row=>[row.d,row]));
+  for (const item of live) {
+    const week=liveWeek(item.date);
+    if (week&&!scopedDates.has(item.date)) scopedDates.set(item.date,{d:item.date,w:week,v:Array(8).fill(null)});
+  }
+  const baseRows=panelRowsWithIndcomDocuments([...scopedDates.values()],annual);
+  const {rows:periodRows,added:liveSemad}=mergeSemadMtrs(baseRows,semandRecords,live);
   const months=[...new Set(periodRows.map(r=>r.d.slice(0,7)))];
   const columns=['Triagem GAO','SEMAND INDCOM','SEMAND BIOREVERSE','SEMAND total','MTR cancelado','PDFs INDCOM','Documentos BIOREVERSE','Documentos total'];
   const visibleMetrics=[0,4,5,6,7,8,10,11];
@@ -517,7 +563,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     0:{name:'triagem',headers:['Data','Comanda','Cliente','Sequência','Hora da triagem','Equipe','Bruto (kg)','Líquido (kg)','Linha original'],
       row:r=>[date(r[0]),r[1],r[2],r[3],r[4],r[5],kg(r[6]),kg(r[7]),r[8]]},
     6:{name:'semand',headers:['Data de referência','MTR','Transportadora','Fluxo','Situação','CDF','Indicado (kg)','Recebido (kg)','Considerado (kg)'],
-      include:r=>r[4]==='Recebido'||r[4]==='Salvo',
+      include:r=>['Recebido','Salvo','Lançado no Histórico'].includes(r[4]),
       row:r=>[date(r[0]),r[1],r[2],r[3],r[4],r[5]??'—',kg(r[6]),kg(r[7]),kg(r[4]==='Recebido'?r[7]:r[6])]},
   };
   let detailRequest=0;
@@ -546,7 +592,10 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       }else if(source){
         const dates=new Set(selected.map(r=>r.d));
         headers=source.headers;
-        lines=(await sourceRecords(source.name)).filter(r=>dates.has(r[0])&&(!source.include||source.include(r))).map(source.row);
+        const origin=id===6
+          ? [...(semandRecords ?? await sourceRecords(source.name).catch(()=>[])),...liveSemad]
+          : await sourceRecords(source.name);
+        lines=origin.filter(r=>dates.has(r[0])&&(!source.include||source.include(r))).map(source.row);
       }else if(id===8||id===10||id===11){
         headers=['Data','Semana ISO','Empresa','Manifesto ou arquivo','OS','Peso (kg)'];
         lines=pdfs().filter(row=>id===11||row[2]===(id===8?'INDCOM':'BIOREVERSE'));
@@ -587,12 +636,12 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
 
   function openCostAudit(rows,series,period){
     ++detailRequest;
-    const audit=operatingMetrics(rows,payments,false);
-    const {paid,cost,titles}=perSeries(audit,series);
+    const audit=operatingMetrics(rows,payments,false,live);
+    const {cost,titles,amount,costWeight,estimated}=perSeries(audit,series);
     const target=el('detailRows');
     el('detailTitle').textContent=costSeriesLabel(series)+' · '+perKg(cost);
     el('detailPeriod').textContent=period;
-    el('detailStatus').textContent='Valor pago '+paidText(paid)+' ÷ '+kg(audit.triaged)+' kg de roupa triada.';
+    el('detailStatus').textContent=(estimated?'Base com estimativa pelos MTRs: ':'Valor pago: ')+paidText(amount)+' ÷ '+kg(costWeight)+' kg de roupa triada.';
     el('detailFilter').hidden=true;
     el('detailSearch').value='';
     target.replaceChildren();
@@ -605,10 +654,10 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       table(wrap,headers,lines);
       target.append(title,wrap);
     };
-    addTable('Cálculo por competência',['Competência','Roupa triada (kg)','Valor pago','Custo por kg'],costPeriods(rows).map(([month,days])=>{
-      const metrics=operatingMetrics(days,payments,false);
+    addTable('Cálculo por competência',['Competência','Roupa triada (kg)','Valor usado','Fonte do custo','Custo por kg'],costPeriods(rows).map(([month,days])=>{
+      const metrics=operatingMetrics(days,payments,false,live);
       const values=perSeries(metrics,series);
-      return [monthName(month),kg(metrics.triaged),paidText(values.paid),perKg(values.cost)];
+      return [monthName(month),kg(metrics.triaged),paidText(values.amount),values.estimated?'Inclui estimativa pelos MTRs':values.amount==null?'Sem valor':'Baixas confirmadas',perKg(values.cost)];
     }));
     addTable('Pagamentos incluídos',['Competência','Empresa','Vencimento do título','Valor da baixa','Documento de origem'],
       titles.length?titles.map(({company,due,cents})=>[
@@ -637,16 +686,16 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const chart=el('costChart'),bars=el('costBars');
     el('costChartTitle').textContent='Custo por kg de roupa triada · '+costSeriesLabel(series);
     const points=costPeriods(rows).map(([month,days])=>({
-      month,cost:perSeries(operatingMetrics(days,payments,false),series).cost
+      month,...perSeries(operatingMetrics(days,payments,false,live),series)
     }));
     const max=Math.max(0,...points.map(point=>point.cost??0))||1;
-    bars.replaceChildren(...points.map(({month,cost})=>{
+    bars.replaceChildren(...points.map(({month,cost,estimated})=>{
       const bar=document.createElement('button');
       bar.type='button';
       bar.className='waste-kpi waste-audit-detail-card';
       bar.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;margin-bottom:5px';
       const label=document.createElement('span');
-      label.textContent=monthName(month);
+      label.textContent=monthName(month)+(estimated?' · estimado':'');
       const meter=document.createElement('progress');
       meter.style.width='100%';
       meter.max=max;
@@ -717,7 +766,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const periods=month!=='all'?[month]:week==='all'?months:[...new Set(rows.map(row=>row.d.slice(0,7)))];
     const financeRows=(annual&&(month==='all'||month.startsWith('2026-'))?documented:data)
       .filter(row=>periods.includes(row.d.slice(0,7)));
-    const finance=operatingMetrics(financeRows,payments,false);
+    const finance=operatingMetrics(financeRows,payments,false,live);
     const {totalPaid,totalCost}=finance;
     const forecast=forecastExpenses(periods,payments,billingTitles);
     const expected=forecast.every(value=>value!=null)?sumRecorded(forecast):null;
@@ -725,7 +774,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const variance=ceiling!=null&&expected!=null?ceiling-expected:null;
     const period=month!=='all'?monthName(month):week==='all'?'Todos os meses':periods.map(monthName).join(' + ');
     if(week!=='all'&&activeCostSeries!==null) closeCostChart();
-    if(activeCostSeries!==null) showCostChart(rows,activeCostSeries,period);
+    if(activeCostSeries!==null) showCostChart(financeRows,activeCostSeries,period);
     const card=(title,value,details=[],series=null)=>{
       const node=document.createElement('div');
       node.className='waste-kpi';
@@ -788,10 +837,12 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
         (index===0?'Indicom':'Bioreverse')+' · custo mensal por kg de roupa triada',perKg(finance.companies[index].cost),
         ['Percentual sobre a roupa triada: '+(rate==null?'—':rateFormat.format(rate)),
           'Valor pago na competência: '+paidText(finance.companies[index].paid),
+          ...(finance.companies[index].estimated?['Custo calculado com estimativa dos MTRs']:[]),
           'Gasto previsto: '+paidText(forecast[index])],index
       )),
       card('Indicom + Bioreverse · custo por kg de roupa triada',perKg(totalCost),
-        ['Total pago confirmado: '+paidText(totalPaid)],totalCostSeries),
+        ['Total pago confirmado: '+paidText(totalPaid),
+          ...(finance.totalEstimated?['Custo calculado com estimativa dos MTRs']:[])],totalCostSeries),
       card('Orçamento de resíduos',variance==null?(ceiling==null?'Orçamento pendente':'Previsão indisponível'):variance<0?'Acima do orçamento':'Dentro do orçamento',
         ['Competência: '+period,'Teto orçado: '+paidText(ceiling),'Gasto previsto: '+paidText(expected),
           ...(variance==null?[]:[(variance<0?'Excedente previsto: ':'Saldo previsto: ')+paidText(Math.abs(variance))])])
@@ -799,7 +850,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     el('operatingNote').textContent=week!=='all'
       ?'Financeiro e custo por kg da competência completa · '+period+'. A triagem e os percentuais seguem o recorte do gráfico.'
       :'Financeiro por competência do mês anterior ao vencimento. O custo por kg usa o peso triado das competências selecionadas.';
-    el('operatingNote').textContent+=' A previsão usa títulos ou baixas da competência. Sem valor registrado, usa a média de até três competências anteriores com baixa.'+
+    el('operatingNote').textContent+=' Em competências sem baixa, o custo por kg usa o valor estimado dos MTRs. A previsão usa títulos ou baixas da competência. Sem valor registrado, usa a média de até três competências anteriores com baixa.'+
       (payments?.snapshot?' Baixas conferidas em '+date(payments.snapshot)+'.':'');
   }
 

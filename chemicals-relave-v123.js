@@ -276,7 +276,10 @@ function bindWasteLaunch(root,editId){
     'contractedPrice','billedValue','billingStatus','environmentSystem','environmentStatus','environmentDate','environmentProtocol','environmentResponsible','notes'];
   const el=id=>root.querySelector('#waste-'+id);
   const fields=()=>Object.fromEntries(ids.map(id=>[id,el(id)?.value||'']));
-  if(original) ids.forEach(id=>{el(id).value=original[id]??'';});
+  if(original){
+    ids.forEach(id=>{el(id).value=original[id]??'';});
+    el('environmentStatus').value=window.GAO_WASTE_MTR_VALUE.environmentalStatus(original)||'NAO_LANCADO';
+  }
   else el('date').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   el('manifestKg').step='any';
   const recalc=()=>{
@@ -332,6 +335,7 @@ function bindWasteLaunch(root,editId){
     if(reading||saving) return;
     const x=fields();
     status.textContent='';
+    x.environmentStatus=window.GAO_WASTE_MTR_VALUE.environmentalStatus(x);
     if(!x.date||!x.company||(!n(x.wasteKg)&&!n(x.manifestKg)&&!(x.manifestKg!==''&&window.GAO_WASTE_MTR_VALUE.estimate(x).valid))){
       status.textContent='Informe a data da coleta, a empresa e pelo menos um peso da coleta ou do MTR.';return;
     }
