@@ -55,3 +55,20 @@ test('SE​MAD inclui lançados no histórico sem duplicar protocolos da exporta
   assert.equal(merged.rows[0].v[3],36260);
   assert.equal(merged.rows[0].v[4],10000);
 });
+
+test('estima as semanas mesmo quando o CRM ainda não forneceu os pesos', async () => {
+  const {weeklyMtrCosts}=await import('../waste-audit-panel-v1.mjs');
+  const live=[
+    {date:'2026-12-01',carrier:'INDCOM',cents:68387},
+    {date:'2026-12-04',carrier:'BIOREVERSE',cents:11985},
+    {date:'2026-12-08',carrier:'INDCOM',cents:100127},
+    {date:'2026-12-09',carrier:'BIOREVERSE',cents:18394}
+  ];
+  const weekFor=day=>day<'2026-12-07'?'2026-S49':'2026-S50';
+  const rows=[{d:'2026-12-01',w:'2026-S49'},{d:'2026-12-08',w:'2026-S50',crm_triage:[0,1000000]}];
+  const result=weeklyMtrCosts(rows,live,weekFor);
+  assert.deepEqual(result.map(row=>row.total),[80372,118521]);
+  assert.deepEqual(result.map(row=>row.perKg),[null,null]);
+  assert.equal(weeklyMtrCosts([...rows,{d:'2026-12-09',w:'2026-S50',crm_triage:[0,1000000]}],live,weekFor)[1].perKg,118521/2000000);
+  assert.equal(weeklyMtrCosts(rows,live.slice(2),weekFor)[0].total,null);
+});

@@ -77,6 +77,30 @@ export function operatingMetrics(rows,payments,weekly,live=[]){
   };
 }
 
+export function weeklyMtrCosts(rows, live, weekFor) {
+  const weeks = new Map();
+  const add = week => {
+    if (!weeks.has(week)) weeks.set(week,{rows:[],mtrs:[]});
+    return weeks.get(week);
+  };
+  for (const row of rows) if (row.w) add(row.w).rows.push(row);
+  for (const item of live) {
+    const week = weekFor(item.date);
+    if (week) add(week).mtrs.push(item);
+  }
+  return [...weeks.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([week,group])=>{
+    const triaged = sumRecorded(group.rows.map(row=>row.crm_triage?.[1]));
+    const byCompany = costCompanies.map(({key})=>sumRecorded(
+      group.mtrs.filter(item=>item.carrier.toLowerCase()===key).map(item=>item.cents)
+    ));
+    const total = sumRecorded(group.mtrs.map(item=>item.cents));
+    const daysWithTriage = new Set(group.rows.filter(row=>row.crm_triage?.[1]>0).map(row=>row.d));
+    const hasCostCoverage = group.mtrs.every(item=>item.cents!=null && daysWithTriage.has(item.date));
+    const perKg = total!=null && triaged>0 && hasCostCoverage ? total/triaged : null;
+    return {week,byCompany,total,triaged,perKg,unrated:group.mtrs.filter(item=>item.cents==null).length};
+  });
+}
+
 export function forecastExpenses(periods,payments,billingTitles=[]){
   return costCompanies.map(({key})=>{
     const paidByMonth=new Map();
@@ -199,6 +223,11 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     <h3 id="wa-operatingTitle">Triagem, coleta e custo</h3>
     <p id="wa-cardPeriod" class="waste-sub" role="status"></p>
     <div id="wa-operatingCards" class="waste-grid"></div>
+    <section id="wa-weeklyCosts" aria-labelledby="wa-weeklyCostsTitle" hidden>
+      <h4 id="wa-weeklyCostsTitle">Custo estimado por semana ISO</h4>
+      <div id="wa-weeklyCostsTable" class="waste-audit-scroll"></div>
+      <p class="waste-sub">Os valores em reais vêm dos MTRs concluídos no recorte. O custo por kg requer peso de roupa triada do CRM nas datas das coletas e tarifa em todos os MTRs da semana.</p>
+    </section>
     <p id="wa-operatingNote" class="waste-sub"></p>
     <button type="button" id="wa-editBudget" hidden>Definir orçamento mensal</button>
   </section>
@@ -825,6 +854,18 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       (week==='all'||liveWeek(record.date)===week) && (!day||record.date===day));
     const mtrCost = sumRecorded(scopedMtrs.map(item=>item.cents));
     const unrated = scopedMtrs.filter(item=>item.cents===null).length;
+    const weeklySection=el('weeklyCosts');
+    weeklySection.hidden=month==='all'&&week==='all';
+    if(!weeklySection.hidden){
+      const breakdown=weeklyMtrCosts(rows,scopedMtrs,liveWeek);
+      table(el('weeklyCostsTable'), ['Semana ISO','Indicom','Bioreverse','Total estimado','Roupa triada (kg)','Custo estimado/kg'],
+        breakdown.map(row=>[
+          row.week.replace(/^(\d{4})-S(\d+)$/,'S$2/$1'),...row.byCompany.map(paidText),
+          paidText(row.total)+(row.unrated?' · parcial':''),
+          row.triaged==null?'Aguardando CRM':kg(row.triaged),
+          row.perKg==null&&row.total!=null?(row.unrated?'Tarifa pendente':'Triagem pendente'):perKg(row.perKg)
+        ]));
+    }
     el('operatingCards').replaceChildren(
       card('Valor estimado pelos MTRs',paidText(mtrCost),[
         scopedMtrs.length+' MTRs concluídos · '+kg(scopedMtrs.reduce((sum,item)=>sum+Math.round(item.weight*100),0))+' kg',
@@ -832,7 +873,8 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
         ...(unrated ? [unrated+' MTR(s) sem tarifa informada'] : []),
         'Peso × tarifa por kg. Consulte a nota fiscal para o valor cobrado.'
       ]),
-      card('Roupa triada · CRM GAO',triaged==null?'Sem dados':kg(triaged)+' kg'),
+      card('Roupa triada · CRM GAO',triaged==null?'Aguardando CRM':kg(triaged)+' kg',
+        triaged==null&&crmTriage?.cutoff?['Consulta disponível até '+date(crmTriage.cutoff)]:[]),
       ...companies.map(({rate},index)=>card(
         (index===0?'Indicom':'Bioreverse')+' · custo mensal por kg de roupa triada',perKg(finance.companies[index].cost),
         ['Percentual sobre a roupa triada: '+(rate==null?'—':rateFormat.format(rate)),
