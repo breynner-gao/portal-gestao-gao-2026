@@ -1,8 +1,8 @@
 const companies=['INDCOM','BIOREVERSE'];
 const colors=['#79baff','#54d9b1','#bc9cff','#f7c66a'];
 const costColor='#ff9bb9';
-const costNumber=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-export const formatWasteCostCents=(cost,unit='¢/kg')=>cost==null?'Sem base':costNumber.format(cost*100)+' '+unit;
+const costNumber=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:4,maximumFractionDigits:4});
+export const formatWasteCostBRL=cost=>cost==null?'Sem base':'R$ '+costNumber.format(cost)+'/kg';
 const sources={
   triage:{label:'GAO · triagem de resíduos',indices:[]},
   semand:{label:'SEMAND · peso considerado',indices:[3,4]},
@@ -111,7 +111,7 @@ function drawTriageCost(ctx,points,x,left,right,top,bottom,target){
   ctx.fillStyle=costColor;
   ctx.font='600 11px system-ui';
   ctx.textAlign='left';
-  ctx.fillText('Custo estimado por kg triado · ¢/kg',left+10,top+17);
+  ctx.fillText('Custo estimado por kg triado · R$/kg',left+10,top+17);
   ctx.strokeStyle='#394558';
   ctx.lineWidth=1;
   ctx.beginPath();
@@ -150,7 +150,7 @@ function drawTriageCost(ctx,points,x,left,right,top,bottom,target){
     ctx.arc(center,row,4,0,2*Math.PI);
     ctx.fillStyle=costColor;
     ctx.fill();
-    const caption=formatWasteCostCents(cost);
+    const caption=formatWasteCostBRL(cost);
     const width=ctx.measureText(caption).width+12;
     ctx.fillStyle='#222b3a';
     ctx.fillRect(center-width/2,row-23,width,17);
@@ -269,7 +269,7 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
       return {...point,selection,triageCost:readTriageCost(level,selection)};
     });
     const showCost=points.some(point=>point.triageCost.perKg!=null);
-    get('note').textContent+=showCost?' Linha tracejada na faixa de custo: meta de '+formatWasteCostCents(target)+'.':
+    get('note').textContent+=showCost?' Linha tracejada na faixa de custo: meta de '+formatWasteCostBRL(target)+'.':
       ' Sem base de custo por kg triado no recorte.';
     const path=get('path'),content=get('content');
     path.replaceChildren();
@@ -299,7 +299,7 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
       for(const point of points){
         const summary=triageOnly?point.label+' · Triagem GAO: '+formatDetail(point.triaged,point.totalSorted):point.label+' · '+companies.map((name,i)=>name+': '+formatDetail(point.weights[i],point.totalSorted)).join(' · ')+' · Total das coletoras: '+formatDetail(totalCollected(point.weights),point.totalSorted)+(point.weights.filter(value=>value!==null).length===1?' (uma coletora com dados)':'')+' · Lixo triado: '+formatDetail(point.triaged,point.totalSorted)+(point.partial?' · período parcial':'');
         const triageCost=point.triageCost.perKg;
-        const caption=summary+' · Custo estimado por kg triado: '+formatWasteCostCents(triageCost,'centavos por kg');
+        const caption=summary+' · Custo estimado por kg triado: '+formatWasteCostBRL(triageCost);
         const action=button('',()=>inspect(point,level,source,point.selection));
         action.setAttribute('aria-haspopup','dialog');
         action.setAttribute('aria-label','Conferir '+caption);action.title=caption;

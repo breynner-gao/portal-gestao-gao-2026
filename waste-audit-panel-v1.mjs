@@ -1,5 +1,5 @@
 import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
-import { annualChartRows, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=16';
+import { annualChartRows, formatWasteCostBRL, mountWasteChart } from './waste-audit-chart-v1.mjs?v=17';
 
 const references = {
   workbook:'Planilha de auditoria',
@@ -985,8 +985,8 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     heading.textContent='Custo estimado por kg de roupa triada';
     const note=document.createElement('p');
     if(series.perKg!=null) note.textContent=paidText(series.total)+' de MTRs ÷ '+asKg(series.triaged)+
-      ' de roupa triada (GAO · CRM) = '+formatWasteCostCents(series.perKg,'centavos/kg')+'. '+
-      wasteCostTargetStatus(series.perKg)+' de '+formatWasteCostCents(WASTE_COST_TARGET,'centavos/kg')+'.';
+      ' de roupa triada (GAO · CRM) = '+formatWasteCostBRL(series.perKg)+'. '+
+      wasteCostTargetStatus(series.perKg)+' de '+formatWasteCostBRL(WASTE_COST_TARGET)+'.';
     else {
       const gaps=[];
       if(series.unrated) gaps.push(series.unrated+' MTR(s) sem tarifa');
@@ -999,7 +999,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     if(wasteCost.perKg!=null){
       const alternate=document.createElement('p');
       alternate.className='waste-sub';
-      alternate.textContent='Custo por kg de lixo coletado: '+formatWasteCostCents(wasteCost.perKg,'centavos/kg')+
+      alternate.textContent='Custo por kg de lixo coletado: '+formatWasteCostBRL(wasteCost.perKg)+
         ' · '+paidText(wasteCost.cost)+' ÷ '+asKg(wasteCost.waste)+' de lixo.';
       target.append(alternate);
     }
