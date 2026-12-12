@@ -1,4 +1,5 @@
-import { classifyRisk, exchangeReference } from './linen-risk-rules-v150.mjs?v=232';
+import { parseLinenNumber } from './linen-number-v1.mjs?v=3';
+import { classifyRisk, exchangeReference } from './linen-risk-rules-v150.mjs?v=234';
 
 const dedicated = new Set(['19', '60']);
 const locations = {
@@ -19,12 +20,13 @@ export function normalizeClientReport(rows) {
   return rows.map((row, index) => {
     const read = key => {
       const value = row[key];
-      const number = Number(String(value ?? '').trim().replace(',', '.'));
+      const number = parseLinenNumber(value);
       if (String(value ?? '').trim() === '' || !Number.isFinite(number) || number < 0) {
         throw Error('Linha ' + (index + 2) + ': confira o valor de ' + key + '.');
       }
       return number;
     };
+    const optional = key => String(row[key] ?? '').trim() === '' ? null : read(key);
     const client = String(row.cliente_id ?? '').trim();
     const clientName = String(row.cliente_nome ?? '').trim();
     const product = String(row.produto_id ?? '').trim();
@@ -39,13 +41,15 @@ export function normalizeClientReport(rows) {
     return {
       client, clientName, product, name, category: String(row.categoria ?? ''),
       daily: read('media_diaria'), atClient: read('estoque_cliente'),
+      shipment: optional('sugestao_envio'), clientIdeal: optional('estoque_ideal'),
+      confirmedReturn: optional('recolhimento_confirmado'),
       sewing: String(row.costura ?? '').trim() === '' ? null : read('costura'),
       stock: Object.fromEntries(Object.entries(locations).map(([name, column]) => [name, read(column)]))
     };
   });
 }
 
-export function dimensionByClient(rows, references = new Map()) {
+export function dimensionByClient(rows, references = new Map(), consolidated=false) {
   const products = new Map();
   for (const row of rows) {
     if (!products.has(row.product)) products.set(row.product, []);
@@ -55,7 +59,7 @@ export function dimensionByClient(rows, references = new Map()) {
   for (const [product, lines] of products) {
     const groups = new Map();
     for (const line of lines) {
-      const group = dedicated.has(line.client) ? line.client : 'pool';
+      const group = !consolidated && dedicated.has(line.client) ? line.client : 'pool';
       if (!groups.has(group)) groups.set(group, []);
       groups.get(group).push(line);
     }

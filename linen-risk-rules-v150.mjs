@@ -157,6 +157,9 @@ export function listDecisionItems(rows) {
       necessidade: row.calculoDisponivel ? Math.max(0, n(row.compraSugerida)) : null,
       faccao: Math.max(0, n(row.pecasFaccao)),
       pedidoReal: Math.max(0, n(row.pedidoReal)),
+      clientIdeal: row.estoqueIdealProjecao,
+      shipment: row.sugestaoEnvioProjecao,
+      daily: row.mediaDiaria,
       indicacao: row.condutaDimensionamento || ''
     })), 'pedido');
 }
@@ -429,6 +432,19 @@ export function normalizeRow(row) {
   const quantity = key => n(columns.get(key));
   const media = quantity('MEDIA DIARIA');
   const estoqueIdeal = n(pick(row, 'estoque_ideal', 'Estoque ideal'));
+  const optionalQuantity = value => {
+    const parsed=parseLinenNumber(value);
+    return Number.isFinite(parsed) && parsed>=0 ? parsed : null;
+  };
+  const estoqueIdealProjecao=Object.hasOwn(row,'estoqueIdealProjecao')?row.estoqueIdealProjecao:optionalQuantity(columns.get('ESTOQUE IDEAL'));
+  const sugestaoEnvioProjecao=Object.hasOwn(row,'sugestaoEnvioProjecao')?row.sugestaoEnvioProjecao:optionalQuantity(columns.get('SUGESTAO ENVIO'));
+  const recolhimentoConfirmado=Object.hasOwn(row,'recolhimentoConfirmado')?row.recolhimentoConfirmado:optionalQuantity(columns.get('RECOLHIMENTO CONFIRMADO'));
+  const estoqueProjecaoCompleto = row.estoqueProjecaoCompleto ?? [
+    columns.get('ESTOQUE CLIENTE'), columns.get('AREA CRITICA'), columns.get('MERCADO'),
+    columns.get('DEPOSITO GAO') ?? columns.get('ESTOQUE GAO'),
+    columns.get('RELAVE GERAL') ?? columns.get('RELAVE'), columns.get('QUALIDADE'),
+    columns.get('DESENGOMA GAO') ?? columns.get('DESENGOMA')
+  ].every(value => optionalQuantity(value) !== null);
   const estoqueCliente = quantity('ESTOQUE CLIENTE');
   const areaCritica = quantity('AREA CRITICA');
   const mercado = quantity('MERCADO');
@@ -476,6 +492,10 @@ export function normalizeRow(row) {
     cor: row.Cor || '',
     mediaDiaria: media,
     estoqueIdeal,
+    estoqueIdealProjecao,
+    sugestaoEnvioProjecao,
+    recolhimentoConfirmado,
+    estoqueProjecaoCompleto,
     calculoDisponivel: media > 0,
     estoqueCliente,
     areaCritica,

@@ -1,7 +1,8 @@
-import { isClientReport, normalizeClientReport, dimensionByClient, clientDimensionTable } from './linen-client-dimension-v1.mjs?v=4';
+import { isClientReport, normalizeClientReport, dimensionByClient } from './linen-client-dimension-v1.mjs?v=6';
+import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary } from './linen-consolidated-purchase-v1.mjs?v=1';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
-import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listDecisionItems, listMovementItems, parseDelimitedRows, sortOrderItems, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=232';
+import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listMovementItems, parseDelimitedRows, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=234';
 
 const DATA = '/assets/linen-rfid-report-2026-10-13.json';
 const FACTION_DATA = '/assets/linen-production-pending-2026-10-13.json';
@@ -33,20 +34,7 @@ let state = {
   sourceRule: '',
   fileName: 'relatorio-geral enxoval 21.xlsx',
   uploadMessage: '',
-  itemFilter: '',
-  masterCategoryFilter: [],
-  subCategoryFilter: [],
-  riskFilter: [],
-  pointFilter: [],
-  exchangeFilter: '',
-  referenceFilter: [],
-  indicationFilter: [],
-  qtyFilter: '',
-  factionFilter: '',
-  realOrderFilter: '',
-  itemSort: 'pedido',
   dimensionView: location.hash === '#movimentacoes-enxoval' ? 'movements' : 'map',
-  orderListOpen: true,
   movementListOpen: true,
   movementDirection: 'supply',
   openFilter: '',
@@ -127,11 +115,6 @@ window.addEventListener('gao-fabric-forecast-setting-saved', event => {
 window.addEventListener('focus', () => {
   if (route() && state.loaded && state.dimensionView === 'map') void refreshDecisionPreferences().then(render);
 });
-
-function decisionRows() {
-  if (!decisionPreferences) return [];
-  return state.rows.filter(row => !decisionPreferences.references.has(String(row.produtoId || row.produtoNome || '').trim()));
-}
 
 function readHistory() { try { const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); const seen = new Set(); return raw.filter(item => { const key = `${item.asOf}|${item.label}|${item.estoque}|${item.pedidoReal}|${item.faccao}`; if (seen.has(key)) return false; seen.add(key); return true; }); } catch { return []; } }
 function readCurrent() { try { return JSON.parse(localStorage.getItem(CURRENT_KEY) || 'null'); } catch { return null; } }
@@ -256,7 +239,7 @@ async function cloudContext() {
 
 let clientReport = null;
 let clientNotice = '';
-let clientGroup = 'pool';
+let purchaseFilter = 'all';
 let clientSearch = '';
 let clientSaving = false;
 let clientAsOf = '';
@@ -315,25 +298,31 @@ async function saveClientReport(rows, fileName) {
   }
 }
 
-function clientDimensionPanel(report, rows) {
-  const options = [['pool','GAO Pool'], ['dedicated','GAO Dedicado · todos'], ['19','GAO Dedicado · Le Jardin'], ['60','GAO Dedicado · Hospital Einstein']];
-  return `<section class="lr150-category-report" aria-label="Dimensionamento por carteira">
-    <h3>Dimensionamento de trocas</h3>
-    <p>${report ? 'Posição de ' + esc(dateBr(report.as_of)) + ' · ' + esc(report.file_name) : 'Carregue a posição por cliente para apurar pool e dedicado.'}</p>
-    ${state.cloudCanWrite ? `<div class="lr150-period-bar"><label>Data da posição<input id="lr150-client-asof" type="date" max="${todayLocal()}" value="${esc(clientAsOf || report?.as_of || todayLocal())}"></label>
-      <label class="lr150-upload"><input id="lr150-client-file" type="file" accept=".csv,.txt" ${clientSaving ? 'disabled' : ''}><span>Atualizar relatório por cliente</span></label></div>` : ''}
-    ${idealMessage ? `<p role="status">${esc(idealMessage)}</p>` : ''}
-    ${clientNotice ? `<p role="status">${esc(clientNotice)}</p>` : ''}
-    ${report ? `
-      <nav class="lr150-dimension-nav" aria-label="Carteira de enxoval">
-        ${options.map(([key, label]) => `<button type="button" data-client-dimension-group="${key}" class="${clientGroup === key ? 'active' : ''}" aria-pressed="${clientGroup === key}">${label}</button>`).join('')}
-      </nav>
-      <label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
-      <div class="lr150-legend"><b>Régua de trocas</b><span>Vermelho · até 6 completas</span><span>Amarelo · 7 completas</span><span>Verde · a partir de 8</span><span>A alocar · saldo da GAO com destinação pendente</span></div>
-      <div data-client-dimension-results>${clientDimensionTable(rows, clientGroup, clientSearch)}</div>
-      <p>Trocas = estoque útil ÷ média diária. Déficit físico = meta em peças − estoque útil, com mínimo zero e antes de ordens em andamento. O estoque útil soma cliente, área crítica, mercado, qualidade, desengoma, relave e depósito GAO. As trocas por local marcadas com saldo a alocar mostram a cobertura se todo aquele saldo for destinado à carteira. O total da carteira usa os saldos confirmados. Costura fica fora do cálculo.</p>
-      <p>O programado inclui o saldo das ordens ainda pendentes de corte ou entrega. A faixa de pedido indica cenários de alocação. A necessidade automática usa os valores conciliados das referências exclusivas do Pool.</p>
-    ` : ''}</section>`;
+function consolidatedMapPanel(report, rows) {
+  const date=report?.as_of || state.asOf;
+  const file=report?.file_name || state.fileName;
+  return `<section class="lr150-category-report" aria-label="Mapa de necessidade consolidado">
+    <h3>Mapa de peças, trocas e necessidade</h3>
+    <p>Todos os clientes em uma lista, com uma linha por referência.${date?' Posição de '+esc(dateBr(date)):''}${file?' · '+esc(file):''}</p>
+    ${state.cloudCanWrite ? `<details><summary>Atualizar base de estoque</summary><div class="lr150-period-bar">
+      <label>Data da posição<input id="lr150-client-asof" type="date" max="${todayLocal()}" value="${esc(clientAsOf || todayLocal())}"></label>
+      <label class="lr150-upload"><input id="lr150-client-file" type="file" accept=".csv,.txt" ${clientSaving ? 'disabled' : ''}><span>Relatório por cliente</span></label>
+      <label class="lr150-upload"><input id="lr150-file" type="file" accept=".csv,.txt,.json,.xlsx,.xls"><span>Relatório consolidado</span></label>
+    </div></details>` : ''}
+    ${[idealMessage,clientNotice,state.uploadMessage].filter(Boolean).map(message=>`<p role="status">${esc(message)}</p>`).join('')}
+    ${!decisionPreferences ? `<p role="status">${decisionPreferencesError?'Matriz de produtos indisponível. Atualize a página para tentar novamente.':'Aguardando a matriz de produtos.'}</p>` : ''}
+    ${!report && legacyHasClientRows() ? '<p role="status">Envie a posição por cliente ou um relatório consolidado com uma linha por referência.</p>' : ''}
+    ${state.productionError ? `<p role="status">Programado a conferir · ${esc(state.productionError)}</p>` : ''}
+    ${purchaseSummary(rows,purchaseFilter)}
+    <div class="lr150-purchase-tools"><label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
+      <button id="lr150-export-purchases" type="button" class="lr150-export" ${rows.some(row=>row.purchase.status==='buy')?'':'disabled'}>Exportar lista de compras</button>
+    </div>
+    <p>Vermelho até 6 trocas completas · Amarelo com 7 · Verde a partir de 8</p>
+    <div data-client-dimension-results>${purchaseResults(rows,purchaseFilter,clientSearch,state.cloudCanWrite)}</div>
+    <details><summary>Regra de compra</summary>
+      <p>As trocas atuais dividem o estoque útil pela média diária. A meta cadastrada vale para o total. A reserva GAO vale 2 trocas após envios e recolhimentos confirmados ainda fora do estoque da posição. A compra parte da maior das duas faltas e deduz as peças em andamento. Quando a quantidade muda com o recolhimento, a lista mostra o mínimo a comprar e indica o adicional condicionado ao retorno.</p>
+    </details>
+  </section>`;
 }
 
 async function loadSharedSnapshot(context) {
@@ -400,7 +389,18 @@ async function syncSharedSnapshot({automatic = false} = {}) {
 async function fetchOnlineFaction() {
  try {
   const context=await cloudContext();
-  const get=async(table,fields)=>{const response=await fetch(SUPABASE_URL+'/rest/v1/'+table+'?select='+fields+'&organization_id=eq.'+context.organizationId,{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+context.token},cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.message||'Falha ao carregar pedidos');return data;};
+  const get=async(table,fields)=>{
+    const all=[], limit=500;
+    for(let offset=0;;offset+=limit){
+      const params=new URLSearchParams({select:fields,organization_id:'eq.'+context.organizationId,order:'id',limit,offset});
+      const response=await fetch(SUPABASE_URL+'/rest/v1/'+table+'?'+params,
+        {headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+context.token},cache:'no-store'});
+      const page=await response.json();
+      if(!response.ok||!Array.isArray(page))throw Error(page.message||'Falha ao carregar pedidos');
+      all.push(...page);
+      if(page.length<limit)return all;
+    }
+  };
   const [tracking,orders,items,returns]=await Promise.all([get('fabric_faction_tracking','product_name,product_reference,quantity,delivered,delivery_status'),get('fabric_production_orders','id,status'),get('fabric_production_order_items','id,order_id,product_reference,product_name,ordered_pieces'),get('fabric_faction_returns','order_item_id,accepted_pieces,rejected_pieces')]);
   const coverage=buildPendingProductionCoverage({tracking,orders,items,returns});
   state={...state,coverageReady:true,productionError:'',trackingMap:coverage.trackingMap,serviceOrderMap:coverage.serviceOrderMap,factionMap:coverage.totalMap,factionSource:'Pedidos em andamento registrados no sistema'};
@@ -545,54 +545,15 @@ function classRows() {
   return summarizeDimensioning(state.rows).classRows.slice(0, 6);
 }
 
-function categoryOptions(rows = state.rows) {
-  return [...new Set(rows.map(row => row.categoriaOficial).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-}
-
-function subcategoryOptions() {
-  return [...new Set(state.rows
-    .filter(row => !state.masterCategoryFilter.length || state.masterCategoryFilter.includes(row.categoriaOficial))
-    .map(row => row.subcategoriaTroca)
-    .filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-}
-
-const uniqueOptions = key => [...new Set(state.rows.map(row => row[key]).filter(value => value !== undefined && value !== null && value !== ''))]
-  .sort((a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true }));
-
-const uniqueOptionsFrom = (rows, key) => [...new Set((rows || []).map(row => row[key]).filter(value => value !== undefined && value !== null && value !== ''))]
-  .sort((a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true }));
-
-function exchangeText(row) {
-  return `Cli+AC ${br(row.trocasClienteArea, 1)} • Merc ${br(row.trocasMercado, 1)} • GAO ${br(row.trocasDeposito, 1)}`;
-}
-
-function filterSelect(id, options, selected, all = 'Todas') {
-  return `<select id="${id}" class="lr150-control"><option value="">${all}</option>${options.map(option => `<option value="${esc(option)}" ${String(selected) === String(option) ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
-}
-
-function multiFilter(id, options, selected, all = 'Todas') {
-  const values = Array.isArray(selected) ? selected : (selected ? [selected] : []);
-  const label = values.length ? `${values.length} sel.` : all;
-  return `<details class="lr150-multi" data-filter="${id}" ${state.openFilter === id ? 'open' : ''}>
-    <summary>${esc(label)}</summary>
-    <div>${options.map(option => `<label><input type="checkbox" value="${esc(option)}" ${values.includes(option) ? 'checked' : ''}>${esc(option)}</label>`).join('')}</div>
-  </details>`;
-}
-
-function filterInput(id, value, placeholder, type = 'search') {
-  return `<input id="${id}" class="lr150-control" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}">`;
-}
-
-function sortHeader(label, value) {
-  const active = state.itemSort === value;
-  return `<button type="button" class="lr150-th-sort ${active ? 'active' : ''}" data-sort="${esc(value)}"><span>${esc(label)}</span><i>${active ? '↓' : '↕'}</i></button>`;
-}
-
 function applyUploadedRows(rows, fileName) {
   rows = normalizeImportedLinenRows(rows);
   if (isClientReport(rows)) return void saveClientReport(rows, fileName);
+  const asOf=state.dimensionView==='map' && clientAsOf ? clientAsOf : todayLocal();
+  if (state.dimensionView==='map' && (asOf>todayLocal() || asOf<(currentClientReport()?.as_of || state.asOf || ''))) {
+    state={...state,uploadMessage:'Informe uma data até hoje e igual ou posterior à última posição.'};
+    render();
+    return;
+  }
   const summary = summarizeRows(rows);
   if (!summary.rows.length) {
     state = { ...state, uploadMessage: 'Não encontrei itens identificados nessa planilha.' };
@@ -612,7 +573,7 @@ function applyUploadedRows(rows, fileName) {
     baseRows: summary.rows,
     rows: applyFactionToRows(rowsWithIdeal(summary.rows), factionMap || {}),
     fileName,
-    asOf: todayLocal(),
+    asOf,
     informedAt: todayLocal(),
     sourceSheet: 'Arquivo importado',
     sourceRule: 'Base importada pelo usuário nesta sessão.',
@@ -714,40 +675,6 @@ function readFactionFile(file) {
   reader.readAsText(file, 'utf-8');
 }
 
-function filteredDecisionItems(rows = decisionRows()) {
-  const itemNeedle = state.itemFilter.trim().toLowerCase();
-  const exchangeNeedle = state.exchangeFilter.trim().toLowerCase();
-  return rows
-    .filter(row => !itemNeedle || `${row.produtoNome || ''} ${row.produtoId || ''} ${row.leituraOperacional || ''}`.toLowerCase().includes(itemNeedle))
-    .filter(row => !state.masterCategoryFilter.length || state.masterCategoryFilter.includes(row.categoriaOficial))
-    .filter(row => !state.subCategoryFilter.length || state.subCategoryFilter.includes(row.subcategoriaTroca))
-    .filter(row => !state.riskFilter.length || state.riskFilter.includes(row.criticidade))
-    .filter(row => !state.pointFilter.length || state.pointFilter.includes(row.pontoCritico))
-    .filter(row => !exchangeNeedle || exchangeText(row).toLowerCase().includes(exchangeNeedle))
-    .filter(row => !state.referenceFilter.length || state.referenceFilter.includes(String(row.trocasIdeais)))
-    .filter(row => !state.indicationFilter.length || state.indicationFilter.includes(row.condutaDimensionamento))
-    .filter(row => !state.qtyFilter || row.compraSugerida >= Number(state.qtyFilter))
-    .filter(row => !state.factionFilter || row.pecasFaccao >= Number(state.factionFilter))
-    .filter(row => !state.realOrderFilter || row.pedidoReal >= Number(state.realOrderFilter));
-}
-
-function downloadItemReport() {
-  if(!state.coverageReady)return;
-  const rows = sortOrderItems(listDecisionItems(filteredDecisionItems()), state.itemSort);
-  if (!rows.length) return;
-  const header = ['Item', 'Categoria', 'Criticidade', 'Cliente', 'Area critica', 'Mercado', 'Estoque GAO', 'Relave', 'Qualidade', 'Desengoma', 'Costura avaliacao', 'Total util', 'Trocas cliente + AC', 'Trocas mercado', 'Trocas GAO', 'Trocas atuais', 'Alvo de trocas', 'Pedidos em andamento', 'Pedido real', 'Compra sugerida (peças)'];
-  const csv = [header, ...rows.map(row => [row.produtoNome, row.categoria, row.criticidade, row.cliente, row.areaCritica, row.mercado, row.estoqueGao, row.relave, row.qualidade, row.desengoma, row.costura, row.totalUtil, row.trocasClienteArea, row.trocasMercado, row.trocasGao, row.trocasTotal, row.trocasIdeal, row.faccao, row.trocasTotal === null ? '' : row.pedidoReal, row.necessidade ?? 'Sem média diária'])]
-    .map(line => line.map(value => `"${formatLinenCsvValue(value).replace(/"/g, '""')}"`).join(';'))
-    .join('\n');
-  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `mapa-enxoval-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 function downloadMovementReport() {
   const rows = listMovementItems(state.rows).filter(row => row.direcao === state.movementDirection);
   if (!rows.length) return;
@@ -806,10 +733,10 @@ function textileMenu(){return `    <nav class="lr150-dimension-nav" aria-label="
 </nav>`;}
 
 const returnToolbar = '<div class="lr150-return"><button type="button" data-fw-back>← Voltar</button></div>';
-function panel(scopedRows) {
+function panel(mapRows, mapReport) {
   const report = currentClientReport();
-  if (state.loaded && (report || legacyHasClientRows()) && state.dimensionView === 'map') {
-    return `<section class="lr150-shell">${textileMenu()}${returnToolbar}${clientDimensionPanel(report, scopedRows)}</section>`;
+  if ((state.loaded || mapReport) && state.dimensionView === 'map') {
+    return `<section class="lr150-shell">${textileMenu()}${returnToolbar}${consolidatedMapPanel(mapReport, mapRows)}</section>`;
   }
   if (state.loaded && (report || legacyHasClientRows()) && state.dimensionView === 'movements') {
     return `<section class="lr150-shell">${textileMenu()}${returnToolbar}
@@ -820,14 +747,6 @@ function panel(scopedRows) {
   if (!state.loaded) return '<div class="lr150-shell">Carregando curva RFID...</div>';
   const s = summary();
   const totals = sourceTotals();
-  const mapRows = decisionRows();
-  const categories = categoryOptions(state.dimensionView === 'map' ? mapRows : state.rows);
-  const subcategories = subcategoryOptions();
-  const risks = ['vermelho', 'amarelo', 'verde'];
-  const points = uniqueOptions('pontoCritico');
-  const references = uniqueOptions('trocasIdeais').map(String);
-  const indications = uniqueOptionsFrom(state.rows, 'condutaDimensionamento');
-  const orderItems = sortOrderItems(listDecisionItems(filteredDecisionItems(mapRows)), state.itemSort);
   const movementItems = listMovementItems(state.rows);
   const movementTotal = movementItems.reduce((sum, row) => sum + row.quantidade, 0);
   const supplyItems = movementItems.filter(row => row.direcao === 'supply');
@@ -849,12 +768,7 @@ function panel(scopedRows) {
     <div class="lr150-message">Trocas = estoque útil ÷ estoque ideal. Necessidade = mínimo de trocas × estoque ideal − estoque útil. Costura e estoque lavanderia excluídos. Se a base antiga não possui estoque ideal, importe novamente o Excel.</div>
     ${idealMessage ? `<div class="lr150-message" role="status">${esc(idealMessage)}</div>` : ''}
     ${!state.coverageReady?`<div class="lr150-message" role="status">${state.productionError?'Pedidos em andamento não atualizados: '+esc(state.productionError)+'. Aguarde a atualização antes de emitir novo pedido.':'Carregando pedidos em andamento para conferir a necessidade…'}</div>`:''}
-    ${state.dimensionView === 'map' && (!decisionPreferences || decisionPreferencesError) ?
-      `<div class="lr150-message" role="status">${decisionPreferencesError ?
-        (decisionPreferences ? 'Matriz de produtos indisponível. Exibindo a última seleção carregada.' :
-          'Matriz de produtos indisponível. Atualize a página para carregar o mapa.') :
-        'Carregando a seleção da matriz de produtos…'}</div>` : ''}
-    ${state.dimensionView === 'imports' ? `
+${state.dimensionView === 'imports' ? `
     <div class="lr150-top">
       <div>
         <p>RFID</p>
@@ -874,30 +788,6 @@ function panel(scopedRows) {
     <div class="lr150-period-bar"><label>Data da posição<select id="lr150-asof-filter"><option value="${esc(state.asOf)}">${esc(informedAt || 'Não informada')}</option></select></label><label>Histórico<select id="lr150-history-select"><option value="">${readHistory().length ? 'Escolha uma base salva' : 'Nenhuma base salva'}</option>${readHistory().map(h => `<option value="${esc(h.id)}">${esc(dateBr(h.asOf))} — ${esc(h.label)}</option>`).join('')}</select></label><button id="lr150-delete-history" type="button" class="lr150-danger">Excluir selecionada</button><button id="lr150-delete-all-history" type="button" class="lr150-danger">Excluir todas</button><button id="lr150-reset-current" type="button" class="lr150-danger">Excluir base atual</button><span>${readHistory().length > 1 ? `Histórico local: ${readHistory().length} bases. As novas importações entram automaticamente na comparação.` : 'A próxima importação será salva automaticamente para comparação.'}</span></div>
     ` : ''}
     ${state.dimensionView === 'dashboard' ? dashboardView(s, totals, movementItems, informedAt) : ''}
-    ${state.dimensionView === 'map' ? `<div class="lr150-grid">
-      <div class="lr150-box">
-        <b>Régua de trocas</b>
-        <span class="lr150-rule"><i class="bad"></i><strong>Até 6</strong><em>crítico</em></span>
-        <span class="lr150-rule"><i class="warn"></i><strong>7</strong><em>atenção</em></span>
-        <span class="lr150-rule"><i class="ok"></i><strong>8 a 10</strong><em>seguro</em></span>
-      </div>
-      <div class="lr150-box">
-        <b>Fluxo considerado</b>
-        <span>Base tratada: ${esc(informedAt || 'não informada')}</span>
-        <span>Cliente + área crítica: ${br(totals.cliente + totals.area)}</span>
-        <span>Mercado alimenta cliente: ${br(totals.mercado)}</span>
-        <span>Estoque GAO: ${br(totals.deposito)} • Processo: ${br(totals.processo)} no total • Costura/avaliação: ${br(totals.descarte)} fora do total</span>
-        ${state.sourceRule ? `<span>${esc(state.sourceRule)}</span>` : ''}
-      </div>
-      <div class="lr150-box">
-        <b>Onde mexer agora</b>
-        <span>${s.depositoBaixo} itens com estoque GAO baixo</span>
-        <span>${s.mercadoBaixo} itens com mercado baixo</span>
-        <span>${br(movementItems.length)} itens com movimentação • ${br(movementTotal)} pç</span>
-        <span>${br(s.faccao)} pç em pedidos em andamento • ${br(s.pedidoReal)} pç a pedir</span>
-      </div>
-    </div>
-    ` : ''}
     ${state.dimensionView === 'movements' ? `<div class="lr150-category-report lr150-movement-report">
       <p class="lr150-movement-rule">Posição: ${esc(informedAt || 'data não informada')}</p>
       <nav class="lr150-movement-nav" aria-label="Operação de movimentação">
@@ -921,65 +811,6 @@ function panel(scopedRows) {
       ` : '<div class="lr150-collapsed-note">Lista recolhida. Clique em “Expandir lista” para abrir novamente.</div>'}
       <details id="lr150-movement-records"><summary>Pendências e histórico</summary><div id="gao-linen-operations"></div></details>
     </div>
-    ` : state.dimensionView === 'map' ? `<div class="lr150-category-report lr150-order-report">
-      <div class="lr150-order-head">
-        <span><b>Resumo do enxoval</b>${decisionPreferences ? `<small>${br(orderItems.length)} peças • ${br(orderItems.filter(row => row.pedidoReal > 0).length)} com pedido • ${br(orderItems.reduce((sum, row) => sum + row.pedidoReal, 0))} pç a pedir</small>` : ''}</span>
-        <div class="lr150-order-actions">
-          <button id="lr150-export-items" type="button" class="lr150-export" ${orderItems.length && state.coverageReady ? '' : 'disabled'}>Extrair itens</button>
-        </div>
-      </div>
-      <div class="lr150-message">Abaixo fica o mapa de decisão por peça: estoque em cada ponto, trocas, pedidos em andamento e quantidade final para pedir.</div>
-    </div>
-    <div class="lr150-table-wrap">
-      <div class="lr150-table-head">
-        <b>Mapa geral de peças e trocas</b>
-        <div class="lr150-color-legend">
-          <span><i class="bad"></i>Vermelho: até 6 trocas</span>
-          <span><i class="warn"></i>Amarelo: 7 trocas</span>
-          <span><i class="ok"></i>Verde: 8 a 10 trocas</span>
-        </div>
-      </div>
-      <div class="lr150-legend"><b>Legenda:</b><span><strong>Cliente</strong> estoque no cliente</span><span><strong>AC</strong> área crítica</span><span><strong>Processo</strong> relave, qualidade e desengoma</span><span><strong>Costura</strong> em avaliação técnica, fora do total</span><span><strong>Total</strong> estoques considerados</span><span><strong>T. total</strong> estoque total dividido pelo consumo médio diário</span></div>
-      <div class="lr150-toolbar">
-        ${filterInput('lr150-item-filter', state.itemFilter, 'Buscar item')}
-        ${multiFilter('masterCategoryFilter', categories, state.masterCategoryFilter, 'Categorias')}
-        ${multiFilter('riskFilter', risks, state.riskFilter, 'Criticidade')}
-        ${filterInput('lr150-qty-filter', state.qtyFilter, 'Necessidade mín.', 'number')}
-        ${filterInput('lr150-faction-filter', state.factionFilter, 'Em andamento mín.', 'number')}
-        ${filterInput('lr150-real-order-filter', state.realOrderFilter, 'Pedir mín.', 'number')}
-      </div>
-      <table class="lr150-table">
-        <thead>
-          <tr class="lr150-label-row"><th>Item</th><th>Estoques</th><th>Trocas</th><th>Decisão</th></tr>
-        </thead>
-        <tbody>${orderItems.length ? orderItems.map(row => `<tr class="lr150-row-${esc(row.criticidade)}">
-          <td><strong>${esc(row.produtoNome || row.produtoId)}</strong><small>${esc(row.categoria)} • ${esc(row.subcategoria || 'Sem subcategoria')}</small><span class="lr150-pill ${esc(row.criticidade)}">${esc(row.criticidade)}</span></td>
-          <td><div class="lr150-data-grid">
-            <span><b>Cliente</b>${br(row.cliente)} pç</span>
-            <span><b>AC</b>${br(row.areaCritica)} pç</span>
-            <span><b>Mercado</b>${br(row.mercado)} pç</span>
-            <span><b>Depósito GAO</b>${br(row.estoqueGao)} pç</span>
-            <span class="lr150-group-start"><b>Relave</b>${br(row.relave)} pç</span>
-            <span><b>Qualidade</b>${br(row.qualidade)} pç</span>
-            <span><b>Desengoma</b>${br(row.desengoma)} pç</span>
-            <span class="lr150-discard"><b>Costura</b>${br(row.descarte)} pç</span>
-            <span class="strong lr150-total-card"><b>Total</b>${br(row.totalUtil)} pç</span>
-          </div></td>
-          <td><div class="lr150-data-grid lr150-data-grid-tight">
-            <span><b>Cli+AC</b>${br(row.trocasClienteArea, 1)}</span>
-            <span><b>Merc</b>${br(row.trocasMercado, 1)}</span>
-            <span><b>GAO</b>${br(row.trocasGao, 1)}</span>
-            <span class="strong lr150-total-card"><b>Trocas atuais</b>${row.trocasTotal === null ? "—" : br(row.trocasTotal, 2)}</span>
-            <label class="lr150-ideal-card" title="Meta usada em Necessidades e Movimentações. Pressione Enter para salvar."><b>Ideal</b><input class="lr150-ideal-input" type="number" min="0.1" max="99" step="0.1" value="${esc(row.trocasIdeal)}" data-produto-id="${esc(row.produtoId)}" data-produto-nome="${esc(row.produtoNome)}" data-previous-value="${esc(row.trocasIdeal)}" aria-label="Troca ideal de ${esc(row.produtoNome)}"><em>trocas</em></label>
-          </div></td>
-          <td><div class="lr150-decision">
-            <span><b>Em andamento</b>${br(row.faccao)} pç</span>
-            ${row.trocasTotal === null ? "" : `<span><b>Pedido real após deduzir em andamento</b>${br(row.pedidoReal)} pç</span>`}
-            <strong><b>Compra sugerida</b> ${row.necessidade === null ? "Sem média diária" : `${br(row.necessidade)} pç`}</strong>
-          </div></td>
-        </tr>`).join('') : '<tr><td colspan="4" class="lr150-empty">Nenhuma peça encontrada nos filtros atuais.</td></tr>'}</tbody>
-      </table>
-    </div>
     ` : ''}
   </section>`;
 }
@@ -995,15 +826,24 @@ function bindIdealInputs() {
   });
 }
 
-function bind(scopedRows) {
-  document.querySelectorAll('[data-client-dimension-group]').forEach(button => {
-    button.onclick = () => { clientGroup = button.dataset.clientDimensionGroup; render(); };
+function bind(mapRows) {
+  document.querySelectorAll('[data-consolidated-filter]').forEach(button => {
+    button.onclick = () => { purchaseFilter = button.dataset.consolidatedFilter; render(); };
   });
   const search = document.querySelector('#lr150-client-search');
   if (search) search.oninput = () => {
     clientSearch = search.value;
-    document.querySelector('[data-client-dimension-results]').innerHTML = clientDimensionTable(scopedRows, clientGroup, clientSearch);
+    document.querySelector('[data-client-dimension-results]').innerHTML = purchaseResults(mapRows,purchaseFilter,clientSearch,state.cloudCanWrite);
     bindIdealInputs();
+  };
+  const exportPurchases = document.querySelector('#lr150-export-purchases');
+  if (exportPurchases) exportPurchases.onclick = () => {
+    const url=URL.createObjectURL(new Blob([purchaseCsv(mapRows)],{type:'text/csv;charset=utf-8'}));
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='lista-compras-enxoval.csv';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   const clientDate = document.querySelector('#lr150-client-asof');
   if (clientDate) clientDate.onchange = () => { clientAsOf = clientDate.value; };
@@ -1050,47 +890,12 @@ function bind(scopedRows) {
   document.querySelector('#lr150-delete-history')?.addEventListener('click', deleteSelectedHistory);
   document.querySelector('#lr150-delete-all-history')?.addEventListener('click', deleteAllHistory);
   document.querySelector('#lr150-reset-current')?.addEventListener('click', resetCurrentBase);
-  document.querySelector('#lr150-export-items')?.addEventListener('click', downloadItemReport);
   document.querySelector('#lr150-export-movement')?.addEventListener('click', downloadMovementReport);
   document.querySelector('#lr150-toggle-movement')?.addEventListener('click', () => {
     state = { ...state, movementListOpen: !state.movementListOpen };
     render();
   });
-  document.querySelectorAll('.lr150-th-sort').forEach(button => button.addEventListener('click', event => {
-    state = { ...state, itemSort: event.currentTarget.dataset.sort || 'pedido' };
-    render();
-  }));
-  document.querySelectorAll('.lr150-multi summary').forEach(summary => summary.addEventListener('click', event => {
-    const key = event.currentTarget.closest('.lr150-multi')?.dataset.filter || '';
-    state = { ...state, openFilter: key };
-  }));
-  document.querySelectorAll('.lr150-multi input').forEach(input => input.addEventListener('change', event => {
-    const key = event.target.closest('.lr150-multi')?.dataset.filter;
-    if (!key) return;
-    const values = [...document.querySelectorAll(`.lr150-multi[data-filter="${key}"] input:checked`)].map(item => item.value);
-    state = { ...state, openFilter: key, [key]: values, ...(key === 'masterCategoryFilter' ? { subCategoryFilter: [] } : {}) };
-    render();
-  }));
-  document.querySelector('#lr150-item-filter')?.addEventListener('input', event => {
-    state = { ...state, openFilter: '', itemFilter: event.target.value };
-    render();
-  });
-  document.querySelector('#lr150-exchange-filter')?.addEventListener('input', event => {
-    state = { ...state, openFilter: '', exchangeFilter: event.target.value };
-    render();
-  });
-  document.querySelector('#lr150-qty-filter')?.addEventListener('input', event => {
-    state = { ...state, openFilter: '', qtyFilter: event.target.value };
-    render();
-  });
-  document.querySelector('#lr150-faction-filter')?.addEventListener('input', event => {
-    state = { ...state, openFilter: '', factionFilter: event.target.value };
-    render();
-  });
-  document.querySelector('#lr150-real-order-filter')?.addEventListener('input', event => {
-    state = { ...state, openFilter: '', realOrderFilter: event.target.value };
-    render();
-  });
+
 }
 
 function hideLegacyDimensioningForm(shell) {
@@ -1168,31 +973,38 @@ function render() {
   const activeId = document.activeElement?.id || '';
   const activeStart = document.activeElement?.selectionStart;
   const report = currentClientReport();
-  const scopedRows = report ? dimensionByClient(report.rows, idealReferences) : [];
-  const eligible = scopedRows.filter(row => row.group === 'pool' && row.exclusive && !row.pendingStock && row.gap !== null).map(row => ({
-    produtoId: row.product, produtoNome: row.name, mediaDiaria: row.daily, categoria: row.category,
-    estoqueUtil: row.stock, estoqueGao: row.depot, trocaReferencia: row.ideal, calculoDisponivel: true,
-    compraSugerida: row.gap, pedidoReal: row.gap
-  }));
-  const needs = report ? applyPendingProductionCoverage(eligible, state) : legacyHasClientRows() ? [] : state.rows;
-  const covered = new Map(report && state.coverageReady ? needs.map(row => [row.produtoId, row]) : []);
-  const mapRows = decisionPreferences ? scopedRows
-    .filter(row => !decisionPreferences.references.has(row.product))
-    .map(row => {
-      const need = row.group === 'pool' ? covered.get(row.product) : null;
-      const reference = {produtoId:row.product, produtoNome:row.name};
-      const inProgress = state.coverageReady
-        ? factionQuantityFor(reference, state.trackingMap) + factionQuantityFor(reference, state.serviceOrderMap)
-        : null;
-      return {...row, inProgress, netOrder:need?.pedidoReal};
+  const useAggregate = !legacyHasClientRows() && state.rows.some(row=>row.estoqueProjecaoCompleto
+    && row.estoqueIdealProjecao!=null && row.sugestaoEnvioProjecao!=null)
+    && (!report || report.as_of<=state.asOf);
+  const mapReport = useAggregate ? null : report;
+  const rows = mapReport ? dimensionByClient(mapReport.rows, idealReferences, true)
+    : legacyHasClientRows() ? [] : state.rows.filter(row=>row.produtoId).map(row=>aggregatePurchaseRow(row));
+  const mapRows = decisionPreferences ? rows.filter(row=>!decisionPreferences.references.has(row.product))
+    .map(row=>{
+      const reference={produtoId:row.product,produtoNome:row.name};
+      const pendingTracking=factionQuantityFor(reference,state.trackingMap);
+      const pendingServiceOrders=factionQuantityFor(reference,state.serviceOrderMap);
+      const programmed=state.coverageReady ? pendingTracking+pendingServiceOrders : null;
+      return {...row,programmed,pendingTracking,pendingServiceOrders,
+        purchase:consolidatedPurchase({...row,programmed})};
     }) : [];
-  window.GAO_LINEN_SOURCE_UPDATED_AT = report && report.as_of !== state.asOf ? null : state.cloudUpdatedAt || null;
-  window.GAO_LINEN_NEED_SNAPSHOT = needs.map(row => ({ produtoId: row.produtoId, produtoNome: row.produtoNome, calculoDisponivel:row.calculoDisponivel, pedidoReal: row.pedidoReal, estoqueUtil:row.estoqueUtil, estoqueGao:row.estoqueGao, trocaReferencia:row.trocaReferencia, metaTrocas:row.mediaDiaria>0&&row.trocaReferencia>0?Math.ceil(row.mediaDiaria*row.trocaReferencia):null, coverageReady:state.coverageReady, necessidade:row.compraSugerida, pendingTracking:factionQuantityFor(row,state.trackingMap), pendingServiceOrders:factionQuantityFor(row,state.serviceOrderMap), needWithoutTracking:Math.max(0,Number(row.compraSugerida||0)-factionQuantityFor(row,state.trackingMap)), asOf: report?.as_of || state.asOf }));
+  window.GAO_LINEN_SOURCE_UPDATED_AT = mapReport ? null : state.cloudUpdatedAt || null;
+  window.GAO_LINEN_NEED_SNAPSHOT = mapRows.map(row=>{
+    const p=row.purchase;
+    const actionable=p.status==='buy';
+    const quantity=actionable ? p.quantityToBuy : 0;
+    return {produtoId:row.product,produtoNome:row.name,calculoDisponivel:actionable||p.status==='none',
+      pedidoReal:quantity,estoqueUtil:row.central==null ? null : row.clientStock+row.central,
+      estoqueGao:row.stockAtLocations.depot,trocaReferencia:row.ideal,metaTrocas:p.totalTarget,
+      coverageReady:state.coverageReady,necessidade:actionable ? quantity+row.programmed : 0,
+      pendingTracking:row.pendingTracking,pendingServiceOrders:row.pendingServiceOrders,
+      needWithoutTracking:actionable ? quantity+row.pendingServiceOrders : 0,asOf:mapReport?.as_of || state.asOf};
+  });
   const recordsOpen = shell.querySelector('#lr150-movement-records')?.open;
   // A focus refresh can run while the native file picker is open. Keep its
   // original input connected to the new view so the eventual change is handled.
   const fileInputs = [...shell.querySelectorAll('input[type="file"][id]')];
-  shell.innerHTML = panel(mapRows);
+  shell.innerHTML = panel(mapRows,mapReport);
   for (const input of fileInputs) {
     const replacement = shell.querySelector('#' + input.id);
     if (replacement) replacement.replaceWith(input);
@@ -1230,6 +1042,31 @@ css.textContent += '.lr150-movement-flags{display:flex;flex-wrap:wrap;gap:7px;ma
 css.textContent += `.lr150-movement-nav{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px}.lr150-movement-nav button{flex:1 1 220px;text-align:left;border:1px solid #b9d1e8;border-radius:8px;background:#fff;color:#174a78;padding:12px 14px;cursor:pointer;font:inherit}.lr150-movement-nav b,.lr150-movement-nav span,.lr150-movement-nav small{display:block}.lr150-movement-nav b{font-size:15px;margin-bottom:5px}.lr150-movement-nav span{font-size:13px}.lr150-movement-nav small{font-size:12px;margin-top:6px}.lr150-movement-nav button.active{background:#eaf5ff;border:2px solid #3188cc;padding:11px 13px}.lr150-movement-nav button:focus-visible{outline:3px solid #91c4eb;outline-offset:2px}.lr150-movement-rule{font-size:12px;color:#54708e;margin:8px 0 12px}.lr150-movement-items{min-width:1000px;table-layout:fixed}.lr150-movement-items th,.lr150-movement-items td{width:auto!important;text-align:center}.lr150-movement-items th:first-child,.lr150-movement-items td:first-child{width:270px!important;text-align:left}.lr150-movement-items small{display:block;color:#607d9b;font-size:11px;margin-top:4px}.lr150-movement-items .lr150-transfer-qty{background:#eaf5ff;color:#082d52}`;
 css.textContent += '.gao-sidebar .gao-textile-subnav{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:3px!important;width:auto!important;min-width:0!important;margin:0 0 10px 14px!important;padding:4px 0 4px 12px!important;border-left:1px solid rgba(255,255,255,.35)!important;background:transparent!important}.gao-sidebar .gao-textile-subnav button{display:block!important;min-width:0!important;width:100%!important;min-height:44px!important;border:0!important;border-radius:8px!important;background:transparent!important;color:#dceefa!important;text-align:left!important;white-space:normal!important;font-size:14px!important;line-height:1.4!important;padding:9px 10px!important;touch-action:manipulation!important}.gao-sidebar .gao-textile-subnav button:hover,.gao-sidebar .gao-textile-subnav button.active{background:#2f6f9e!important;color:#fff!important}';
 css.textContent += `.lr150-table.lr150-client-map{min-width:1060px}.lr150-client-map td{vertical-align:top}.lr150-client-map td:first-child details{margin-top:7px}.lr150-client-map td:first-child ul{padding-left:15px}.lr150-client-map .lr150-data-grid span,.lr150-client-map .lr150-decision span{white-space:normal}.lr150-client-map .lr150-data-grid span small{margin:2px 0 0}.lr150-client-map .lr150-total-card{grid-column:auto}`;
+css.textContent += `
+.lr150-purchase-summary,.lr150-purchase-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.lr150-purchase-summary button{flex:1 1 155px;text-align:left;border:1px solid #b9d1e8;border-radius:8px;padding:10px;background:#fff;color:#082d52;cursor:pointer}
+.lr150-purchase-summary button[aria-pressed=true]{background:#eaf5ff;border-color:#3188cc}
+.lr150-purchase-summary span,.lr150-purchase-table small{display:block;margin-top:4px}
+.lr150-purchase-tools{justify-content:space-between}
+.lr150-purchase-table{min-width:760px}
+.lr150-purchase-table td{vertical-align:top}
+.lr150-purchase-decision{width:26%}
+.lr150-purchase-table .lr150-exchanges[data-grade=red]{background:#fee9e7;color:#942b29}
+.lr150-purchase-table .lr150-exchanges[data-grade=yellow]{background:#fff3d7;color:#745018}
+.lr150-purchase-table .lr150-exchanges[data-grade=green]{background:#e1f3e9;color:#135e38}
+.lr150-purchase-decision summary{color:#126292;cursor:pointer;margin:8px 0}
+.lr150-purchase-decision [data-purchase-status]{display:block;padding:6px 8px;border-radius:6px;background:#eef4f9}
+.lr150-purchase-decision [data-purchase-status=buy]{background:#e1f3e9;color:#135e38}
+.lr150-purchase-decision [data-purchase-status=review],.lr150-purchase-decision [data-purchase-status=return]{background:#fff3d7;color:#745018}
+@media(max-width:680px){
+  .lr150-category-report .lr150-purchase-table{min-width:0;display:block}
+  .lr150-purchase-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .lr150-purchase-table tbody,.lr150-purchase-table tr,.lr150-purchase-table td{display:block}
+  .lr150-purchase-table tbody tr{margin-bottom:12px;border:1px solid #d7e4ef;border-radius:8px}
+  .lr150-purchase-table .lr150-purchase-decision{width:auto}
+  .lr150-purchase-table .lr150-data-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+`;
 document.head.appendChild(css);
 
 let last = '';
