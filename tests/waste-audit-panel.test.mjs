@@ -81,3 +81,15 @@ test('exibe o peso parcial em kg nas barras quando falta denominador do CRM', as
   assert.match(formatBarLabel(36260,2000000),/^1,81/);
   assert.equal(formatBarLabel(null,0),'—');
 });
+
+test('exibe custo por kg triado em centavos do real, com meta e casas decimais locais',async()=>{
+  const {formatWasteCostCents,formatWasteCostBRL}=await import('../waste-audit-chart-v1.mjs');
+  assert.equal(formatWasteCostCents(.012),'1,2 centavos/kg');
+  assert.equal(formatWasteCostCents(.015),'1,5 centavos/kg');
+  assert.equal(formatWasteCostCents(.0139),'1,39 centavos/kg');
+  assert.equal(formatWasteCostCents(.0026),'0,26 centavos/kg');
+  assert.equal(formatWasteCostCents(.01),'1 centavo/kg');
+  assert.equal(formatWasteCostCents(null),'Sem base');
+  assert.equal(formatWasteCostCents(0),'0 centavos/kg');
+  assert.equal(formatWasteCostBRL(2.18),'R$ 2,1800/kg');
+});

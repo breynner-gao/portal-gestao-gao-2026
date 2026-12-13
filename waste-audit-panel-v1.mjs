@@ -1,5 +1,5 @@
 import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
-import { annualChartRows, formatWasteCostBRL, mountWasteChart } from './waste-audit-chart-v1.mjs?v=17';
+import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=18';
 
 const references = {
   workbook:'Planilha de auditoria',
@@ -752,7 +752,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     table(wrap,headers,lines);
     target.append(title,wrap);
   }
-  const perKg=cost=>cost==null?'—':costFormat.format(cost)+'/kg';
+  const perKg=cost=>formatWasteCostCents(cost,'—');
   const paidText=paid=>paid==null?'—':currency.format(paid/100);
   const asKg=value=>value==null?'Sem registro':kg(value)+' kg';
   function costTargetText(cost){
@@ -985,8 +985,8 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     heading.textContent='Custo estimado por kg de roupa triada';
     const note=document.createElement('p');
     if(series.perKg!=null) note.textContent=paidText(series.total)+' de MTRs ÷ '+asKg(series.triaged)+
-      ' de roupa triada (GAO · CRM) = '+formatWasteCostBRL(series.perKg)+'. '+
-      wasteCostTargetStatus(series.perKg)+' de '+formatWasteCostBRL(WASTE_COST_TARGET)+'.';
+      ' de roupa triada (GAO · CRM) = '+formatWasteCostCents(series.perKg)+'. '+
+      wasteCostTargetStatus(series.perKg)+' de '+formatWasteCostCents(WASTE_COST_TARGET)+'.';
     else {
       const gaps=[];
       if(series.unrated) gaps.push(series.unrated+' MTR(s) sem tarifa');
@@ -1192,10 +1192,10 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       const observed=data.filter(row=>(month==='all'||row.d.startsWith(month))&&(week==='all'||row.w===week));
       const rateText=value=>value==null?'—':rateFormat.format(value);
       const summary=weeklyCollectionIntervals(closed,observed);
-      table(el('intervalTable'),['Semana ISO','Empresa / fonte','Roupa triada (kg)','Lixo (kg)','Lixo / triagem','Custo estimado','R$/kg de lixo','R$/kg de roupa triada','Cobertura'],
+      table(el('intervalTable'),['Semana ISO','Empresa / fonte','Roupa triada (kg)','Lixo (kg)','Lixo / triagem','Custo estimado','R$/kg de lixo','Centavos/kg de roupa triada','Cobertura'],
         summary.flatMap(row=>[
           [showWeek(row.week),'GAO · CRM',kg(row.gaotriaged),kg(row.gaowaste),rateText(row.gaorate),'—','—','—',row.gaodays+' dias registrados'],
-          ...row.carriers.map(item=>[showWeek(row.week),item.carrier,kg(item.triaged),kg(item.waste),rateText(item.rate),paidText(item.cost),perKg(item.perWasteKg),perKg(item.perTriagedKg),
+          ...row.carriers.map(item=>[showWeek(row.week),item.carrier,kg(item.triaged),kg(item.waste),rateText(item.rate),paidText(item.cost),item.perWasteKg==null?'—':formatWasteCostBRL(item.perWasteKg),perKg(item.perTriagedKg),
             [item.pending?item.pending+' intervalo(s) a conferir':item.waste==null?'Sem coleta registrada':'Intervalos apurados',item.unrated?item.unrated+' MTR(s) sem tarifa':''].filter(Boolean).join(' · ')])
         ]));
       table(el('intervalDetails'),['Semana ISO','De','Até (coleta)','Coletora(s)','Roupa triada (kg)','Lixo (kg)','Custo estimado','Conferência'],
