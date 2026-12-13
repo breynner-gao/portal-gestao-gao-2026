@@ -1,5 +1,6 @@
 import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
 import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=18';
+import { embedWasteReportPdfs, renderWasteManagementReport, wasteReportDateRange, wasteReportForecast } from './waste-management-report-v1.mjs?v=1';
 
 const references = {
   workbook:'Planilha de auditoria',
@@ -229,6 +230,20 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   <section class="waste-section" aria-label="Resumo de resíduos">
     <p id="wa-cardPeriod" class="waste-sub" role="status"></p>
     <div id="wa-quickCards" class="wa-quick-grid"></div>
+  </section>
+  <section class="waste-section" aria-labelledby="wa-report-title">
+    <h3 id="wa-report-title">Relatório gerencial de resíduos</h3>
+    <p class="waste-sub">Escolha as datas para emitir o histórico, a previsão e a auditoria das coletas.</p>
+    <div class="waste-audit-filters">
+      <label>Data inicial <input type="date" id="wa-report-start" required></label>
+      <label>Data final <input type="date" id="wa-report-end" required></label>
+    </div>
+    <label><input type="checkbox" id="wa-report-pdfs"> Incluir PDFs de MTR com anexo individual</label>
+    <div class="waste-audit-mode">
+      <button type="button" id="wa-report-build">Emitir relatório HTML</button>
+      <a id="wa-report-download" hidden>Baixar relatório HTML</a>
+    </div>
+    <p id="wa-report-status" class="waste-sub" role="status"></p>
   </section>
   <section class="waste-section wa-chart" id="wa-chart" aria-label="Gráfico por coletora"></section>
   <section class="waste-section wa-chart" id="wa-costChart" hidden tabindex="-1">
@@ -733,6 +748,92 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     const key=documentPackages.get(archiveKey(item.carrier,item.date,protocol));
     return key&&attachmentNames[key]?evidence(key,protocol+' · pacote de origem'):protocol?protocol+' · PDF não vinculado':'Sem protocolo';
   }
+  let reportUrl=null;
+  let reportSequence=0;
+  function clearReportDownload(){
+    reportSequence++;
+    if(reportUrl) URL.revokeObjectURL(reportUrl);
+    reportUrl=null;
+    const link=el('report-download');
+    link.removeAttribute('href');
+    link.hidden=true;
+    el('report-status').textContent='';
+  }
+  const reportClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
+  const reportStart=el('report-start'),reportEnd=el('report-end');
+  const latestReportRecord=[...periodRows.map(row=>row.d),...events.map(row=>row.date)]
+    .filter(day=>day<=reportClock.format(new Date())).sort().at(-1);
+  if(latestReportRecord){
+    reportStart.value=latestReportRecord.slice(0,7)+'-01';
+    reportEnd.value=latestReportRecord;
+  }
+  reportStart.max=reportEnd.max=reportClock.format(new Date());
+  reportStart.oninput=reportEnd.oninput=clearReportDownload;
+  el('report-pdfs').onchange=clearReportDownload;
+  el('report-build').onclick=async()=>{
+    clearReportDownload();
+    const sequence=reportSequence;
+    const button=el('report-build');
+    const status=el('report-status');
+    button.disabled=true;
+    status.textContent='Preparando relatório…';
+    try{
+      const runDate=reportClock.format(new Date());
+      const start=reportStart.value, end=reportEnd.value;
+      let range;
+      try{range=wasteReportDateRange(start,end,runDate);}
+      catch(error){status.textContent=error.message;return;}
+      const inScope=range.includes;
+      const scoped=periodRows.filter(row=>inScope(row.d)).sort((a,b)=>a.d.localeCompare(b.d));
+      const period=date(start)+' a '+date(end);
+      const scopedMtrs=live.filter(item=>inScope(item.date));
+      const cutoff=scopedMtrs.map(item=>item.date).sort().at(-1);
+      const costRows=cutoff ? scoped.filter(row=>row.d<=cutoff) : [];
+      const costs=estimatedCostPerTriagedKg(costRows,scopedMtrs);
+      const includePdfs=el('report-pdfs').checked;
+      const manifests=events.filter(item=>inScope(item.date))
+        .sort((a,b)=>a.date.localeCompare(b.date)||a.carrier.localeCompare(b.carrier))
+        .map(item=>{
+          const attachment=mtrAttachments.get((item.system||'SEMAD')+':'+String(item.protocol??''));
+          const key=documentPackages.get(archiveKey(item.carrier,item.date,String(item.protocol??'')));
+          return {...item,attachment,packageName:attachmentNames[key]};
+        });
+      const model={
+        period,runDate,dates:scoped.length?'Registros de '+interval(scoped):'Sem registros no recorte',
+        totals:{
+          mtr:costs.total,triaged:costs.triaged??sumRecorded(scoped.map(row=>row.crm_triage?.[1])),
+          perKg:costs.perKg,target:WASTE_COST_TARGET,
+          note:cutoff?'Os pesos usados no custo vão até '+date(cutoff)+', data do último MTR no recorte.':'Nenhum MTR lançado no recorte.'
+        },
+        finance:[...new Set(scoped.map(row=>row.d.slice(0,7)))].sort().map(key=>{
+          const dataForMonth=periodRows.filter(row=>row.d.startsWith(key));
+          const finance=operatingMetrics(dataForMonth,payments,false);
+          return {month:key,indcom:finance.companies[0].paid,bioreverse:finance.companies[1].paid,
+            paid:finance.totalPaid,budget:budgetByMonth.get(key)};
+        }),
+        forecast:wasteReportForecast(payments,runDate),
+        comparison:collectionDivergences(intervals.filter(row=>inScope(row.date))
+          .map(row=>range.coversInterval(row)?row:{...row,gaoWaste:null})).weekly,
+        weekly:weeklyMtrCosts(costRows,scopedMtrs,liveWeek),
+        manifests,includePdfs,sourceCutoffs:{crm:crmTriage?.cutoff,payments:payments?.snapshot}
+      };
+      if(includePdfs){
+        const readPdf=globalThis.GAO_WASTE_DOCUMENTS?.read;
+        if(readPdf)model.pdfs=await embedWasteReportPdfs(manifests,readPdf);
+      }
+      if(sequence!==reportSequence||!root.isConnected)return;
+      reportUrl=URL.createObjectURL(new Blob([renderWasteManagementReport(model)],{type:'text/html;charset=utf-8'}));
+      const link=el('report-download');
+      link.href=reportUrl;
+      link.download='Relatorio_Residuos_GAO_'+start+'_a_'+end+'.html';
+      link.hidden=false;
+      status.textContent='Relatório pronto para baixar.';
+    }catch{
+      if(sequence===reportSequence)status.textContent='Não foi possível gerar o relatório. Tente novamente.';
+    }finally{
+      button.disabled=false;
+    }
+  };
   function prepareAudit(title,period,description){
     ++detailRequest;
     el('detailTitle').textContent=title;
