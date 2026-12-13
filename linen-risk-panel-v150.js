@@ -1,5 +1,5 @@
 import { isClientReport, normalizeClientReport, dimensionByClient } from './linen-client-dimension-v1.mjs?v=6';
-import { aggregatePurchaseRow, collectionCsv, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames } from './linen-consolidated-purchase-v1.mjs?v=2';
+import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames } from './linen-consolidated-purchase-v1.mjs?v=3';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
 import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listMovementItems, parseDelimitedRows, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=234';
@@ -240,7 +240,7 @@ async function cloudContext() {
 let clientReport = null;
 let clientNotice = '';
 let purchaseFilter = 'all';
-let purchaseScenario = 'without';
+let purchaseScenario = 'position';
 let clientSearch = '';
 let clientSaving = false;
 let clientAsOf = '';
@@ -318,19 +318,18 @@ function consolidatedMapPanel(report, rows) {
       ${Object.entries(scenarioNames).map(([scenario,label])=>`<button type="button" id="lr150-scenario-${scenario}"
         data-purchase-scenario="${scenario}" class="${scenario===purchaseScenario?'active':''}" aria-pressed="${scenario===purchaseScenario}">${label}</button>`).join('')}
     </nav>
-    <p>${purchaseScenario==='without'
+    <p>${purchaseScenario==='position'
       ? 'A compra considera o estoque já disponível na posição e as peças em andamento.'
-      : 'A compra considera o retorno previsto. Abra “Onde buscar” para ver as peças a recolher.'}</p>
+      : 'A projeção usa os totais de envios e recolhimentos a receber por referência.'}</p>
     ${purchaseSummary(rows,purchaseFilter,purchaseScenario)}
     <div class="lr150-purchase-tools"><label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
-      <button id="lr150-export-purchases" type="button" class="lr150-export" ${rows.some(row=>row.purchase.status==='buy')?'':'disabled'}>Exportar lista de compras</button>
-      ${purchaseScenario==='with' ? `<button id="lr150-export-collection" type="button" class="lr150-export"
-        ${rows.some(row=>row.purchase.status!=='review'&&row.purchase.collect>0)?'':'disabled'}>Exportar lista de recolhimento</button>` : ''}
+      <button id="lr150-export-purchases" type="button" class="lr150-export" ${rows.some(row=>row.purchase.status==='buy')?'':'disabled'}>${purchaseScenario==='projection'?'Exportar projeção':'Exportar lista de compras'}</button>
+
     </div>
     <p>Vermelho até 6 trocas completas · Amarelo com 7 · Verde a partir de 8</p>
     <div data-client-dimension-results>${purchaseResults(rows,purchaseFilter,clientSearch,state.cloudCanWrite)}</div>
     <details><summary>Regra de compra</summary>
-      <p>As trocas atuais dividem o estoque útil pela média diária. A meta cadastrada vale para o total. A reserva GAO vale 2 trocas após os envios previstos. A compra parte da maior das duas faltas e deduz as peças em andamento. No cenário com recolhimento, considere a quantidade indicada após confirmar o retorno. O excedente é o estoque na posição menos o ideal do cliente.</p>
+      <p>As trocas atuais dividem o estoque útil pela média diária. A meta cadastrada vale para o total. A reserva GAO equivale a 2 trocas. A compra usa a maior falta e desconta as peças em andamento uma vez. Na projeção, o saldo da reserva deduz os envios previstos e soma os recolhimentos informados ainda fora do estoque. A lista de compra usa a posição atual.</p>
     </details>
   </section>`;
 }
@@ -864,9 +863,7 @@ function bind(mapRows) {
   };
   const exportPurchases = document.querySelector('#lr150-export-purchases');
   if (exportPurchases) exportPurchases.onclick=()=>exportCsv(purchaseCsv(mapRows,purchaseScenario),
-    purchaseScenario==='with'?'lista-compras-com-recolhimento':'lista-compras-sem-recolher');
-  const exportCollection = document.querySelector('#lr150-export-collection');
-  if (exportCollection) exportCollection.onclick=()=>exportCsv(collectionCsv(mapRows),'lista-recolhimento-clientes');
+    purchaseScenario==='projection'?'projecao-com-movimentacoes':'lista-compras-posicao-atual');
   const clientDate = document.querySelector('#lr150-client-asof');
   if (clientDate) clientDate.onchange = () => { clientAsOf = clientDate.value; };
   const clientFile = document.querySelector('#lr150-client-file');
@@ -996,8 +993,8 @@ function render() {
   const activeStart = document.activeElement?.selectionStart;
   const report = currentClientReport();
   const useAggregate = !legacyHasClientRows() && state.rows.some(row=>row.estoqueProjecaoCompleto
-    && row.estoqueIdealProjecao!=null && row.sugestaoEnvioProjecao!=null)
-    && (!report || (report.as_of<=state.asOf && !report.rows.every(row=>row.shipment!=null && row.clientIdeal!=null)));
+    && row.sugestaoEnvioProjecao!=null)
+    && (!report || (report.as_of<=state.asOf && !report.rows.every(row=>row.shipment!=null)));
   const mapReport = useAggregate ? null : report;
   const rows = mapReport ? dimensionByClient(mapReport.rows, idealReferences, true)
     : legacyHasClientRows() ? [] : state.rows.filter(row=>row.produtoId).map(row=>aggregatePurchaseRow(row));
@@ -1007,12 +1004,13 @@ function render() {
       const pendingTracking=factionQuantityFor(reference,state.trackingMap);
       const pendingServiceOrders=factionQuantityFor(reference,state.serviceOrderMap);
       const programmed=state.coverageReady ? pendingTracking+pendingServiceOrders : null;
-      return {...row,programmed,pendingTracking,pendingServiceOrders,
-        purchase:consolidatedPurchase({...row,programmed},purchaseScenario)};
+      const positionPurchase=consolidatedPurchase({...row,programmed});
+      return {...row,programmed,pendingTracking,pendingServiceOrders,positionPurchase,
+        purchase:purchaseScenario==='projection' ? consolidatedPurchase({...row,programmed},'projection') : positionPurchase};
     }) : [];
   window.GAO_LINEN_SOURCE_UPDATED_AT = mapReport ? null : state.cloudUpdatedAt || null;
   window.GAO_LINEN_NEED_SNAPSHOT = mapRows.map(row=>{
-    const p=row.purchase;
+    const p=row.positionPurchase;
     const actionable=p.status==='buy';
     const quantity=actionable ? p.quantityToBuy : 0;
     return {produtoId:row.product,produtoNome:row.name,calculoDisponivel:actionable||p.status==='none',

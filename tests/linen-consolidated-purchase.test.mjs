@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregatePurchaseRow, collectionCsv, consolidatedPurchase, purchaseCsv, purchaseResults } from '../linen-consolidated-purchase-v1.mjs';
+import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults } from '../linen-consolidated-purchase-v1.mjs';
 import { dimensionByClient, normalizeClientReport } from '../linen-client-dimension-v1.mjs';
 import { normalizeRow } from '../linen-risk-rules-v150.mjs';
 
@@ -8,39 +8,31 @@ test('deduz o programado uma vez da maior falta e preserva as duas metas',()=>{
   const result=consolidatedPurchase({daily:5194.08,ideal:8,central:8699,programmed:1000,
     clients:[{atClient:30192,shipment:362,clientIdeal:27169}]});
   assert.deepEqual([result.totalTarget,result.reserveTarget,result.networkGap,result.reserveGap,
-    result.gross,result.quantityToBuy],[41553,10389,2662,2052,2662,1662]);
+    result.gross,result.quantityToBuy],[41553,10389,2662,1690,2662,1662]);
 });
 
-test('simula compra sem retirada e recolhe somente o necessário na outra visão',()=>{
-  const base={daily:100,ideal:8,central:150,programmed:0,
-    clients:[{atClient:650,shipment:50,clientIdeal:500,clientName:'Hospital A',confirmedReturn:25}]};
-  const purchase=consolidatedPurchase(base,'without');
-  assert.deepEqual([purchase.status,purchase.quantityToBuy,purchase.collect],['buy',100,0]);
-  const collection=consolidatedPurchase(base,'with');
-  assert.deepEqual([collection.status,collection.quantityToBuy,collection.collect],['return',0,100]);
-  assert.deepEqual(collection.pickList.map(row=>[row.clientName,row.quantity,row.status]),
-    [['Hospital A',25,'Confirmado, aguardando entrada'],['Hospital A',75,'A combinar']]);
-  const withProgrammed=consolidatedPurchase({...base,programmed:40},'with');
-  assert.equal(withProgrammed.collect,60);
-  assert.equal(consolidatedPurchase({...base,programmed:null}).status,'review');
-  assert.equal(consolidatedPurchase({...base,clients:[{...base.clients[0],shipment:null}]}).status,'review');
-  assert.equal(consolidatedPurchase({...base,central:25}).status,'review');
+test('reproduz 287 pela posição e 482 na projeção do cobertor 3127',()=>{
+  const base={daily:108.23,ideal:8,central:35,programmed:0,
+    clients:[{atClient:508,shipment:299},{atClient:36,shipment:1}]};
+  const position=consolidatedPurchase(base);
+  const projection=consolidatedPurchase(base,'projection');
+  assert.deepEqual([position.totalTarget,position.reserveTarget,position.networkGap,position.reserveGap,position.quantityToBuy],
+    [866,217,287,182,287]);
+  assert.deepEqual([projection.shipment,projection.balance,projection.reserveGap,projection.quantityToBuy],[300,-265,482,482]);
+  assert.equal(consolidatedPurchase({...base,programmed:100},'projection').quantityToBuy,382);
 });
 
-test('só exige o ideal no cliente para o cenário que conta recolhimento',()=>{
-  const base={daily:100,ideal:8,central:150,programmed:0,
-    clients:[{atClient:650,shipment:50,clientIdeal:null}]};
-  assert.equal(consolidatedPurchase(base,'without').quantityToBuy,100);
-  assert.equal(consolidatedPurchase(base,'with').status,'review');
-});
-
-test('prioriza clientes com maior excedente e mantém a falta total como piso da compra',()=>{
-  const base={daily:100,ideal:8.5,central:150,programmed:0,
-    clients:[{client:'1',clientName:'Hospital A',atClient:300,shipment:25,clientIdeal:280},
-      {client:'2',clientName:'Hospital B',atClient:350,shipment:25,clientIdeal:250}]};
-  const result=consolidatedPurchase(base,'with');
-  assert.deepEqual([result.quantityToBuy,result.collect,result.networkGap],[50,50,50]);
-  assert.deepEqual(result.pickList.map(item=>[item.clientName,item.quantity]),[['Hospital B',50]]);
+test('a posição independe de envios e a projeção usa somente os recolhimentos informados',()=>{
+  const row={daily:100,ideal:8,central:150,programmed:0,clients:[{atClient:650,shipment:50,clientIdeal:500}]};
+  assert.equal(consolidatedPurchase(row).quantityToBuy,50);
+  assert.equal(consolidatedPurchase(row,'projection').quantityToBuy,100);
+  const confirmed={...row,clients:[{atClient:650,shipment:50,confirmedReturn:20}]};
+  assert.equal(consolidatedPurchase(confirmed,'projection').quantityToBuy,80);
+  const missing={...row,clients:[{atClient:650,shipment:null}]};
+  assert.equal(consolidatedPurchase(missing).quantityToBuy,50);
+  assert.equal(consolidatedPurchase(missing,'projection').status,'review');
+  assert.equal(consolidatedPurchase({...row,programmed:null}).status,'review');
+  assert.equal(consolidatedPurchase({...row,daily:0}).status,'review');
 });
 
 test('consolida clientes dedicados e pool e conta estoque de cada local uma única vez',()=>{
@@ -66,18 +58,14 @@ test('preserva saldo ausente na reabertura de um relatório consolidado',()=>{
   assert.equal(complete.daily,1.2);
 });
 
-test('a tela e os dois CSVs seguem o cenário selecionado',()=>{
+test('a tela e a exportação distinguem a posição da projeção sem detalhar clientes',()=>{
   const row={product:'10',name:'Peça',programmed:0,central:150,clientStock:650,
-    daily:100,ideal:8.5,stockAtLocations:{},
-    clients:[{atClient:650,shipment:50,clientIdeal:550,clientName:'Hospital A'}]};
+    daily:100,ideal:8,stockAtLocations:{},clients:[{atClient:650,shipment:50,clientName:'Hospital A'}]};
   const build=scenario=>[{...row,purchase:consolidatedPurchase(row,scenario)}];
-  const noCollection=build('without'), collection=build('with');
-  assert.match(purchaseResults(noCollection,'buy','10',false),/Comprar 100 pç/);
-  assert.doesNotMatch(purchaseResults(noCollection,'buy','10',false),/Onde buscar/);
-  assert.match(purchaseResults(collection,'buy','10',false),/Comprar 50 pç/);
-  assert.match(purchaseResults(collection,'buy','10',false),/Onde buscar[^]*Hospital A/);
-  assert.match(purchaseCsv(noCollection,'without'),/"10";"Peça";"100";"0";"0";"Comprar sem recolher"/);
-  assert.match(purchaseCsv(collection,'with'),/"10";"Peça";"50";"0";"50";"Comprar com recolhimento"/);
-  assert.match(collectionCsv(collection),/"Hospital A";"10";"Peça";"50";"A combinar"/);
-  assert.doesNotMatch(collectionCsv(noCollection),/Hospital A/);
+  const position=build('position'), projection=build('projection');
+  assert.match(purchaseResults(position,'buy','10',false),/Comprar 50 pç/);
+  assert.match(purchaseResults(projection,'buy','10',false),/Compra projetada 100 pç/);
+  assert.doesNotMatch(purchaseResults(projection,'buy','10',false),/Hospital A/);
+  assert.match(purchaseCsv(position),/"10";"Peça";"50";"0";"";"";"Compra pela posição atual"/);
+  assert.match(purchaseCsv(projection,'projection'),/"10";"Peça";"100";"0";"50";"0";"Projeção com movimentações"/);
 });
