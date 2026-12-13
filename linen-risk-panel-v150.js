@@ -1,5 +1,5 @@
 import { isClientReport, normalizeClientReport, dimensionByClient } from './linen-client-dimension-v1.mjs?v=6';
-import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary } from './linen-consolidated-purchase-v1.mjs?v=1';
+import { aggregatePurchaseRow, collectionCsv, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames } from './linen-consolidated-purchase-v1.mjs?v=2';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
 import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listMovementItems, parseDelimitedRows, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=234';
@@ -240,6 +240,7 @@ async function cloudContext() {
 let clientReport = null;
 let clientNotice = '';
 let purchaseFilter = 'all';
+let purchaseScenario = 'without';
 let clientSearch = '';
 let clientSaving = false;
 let clientAsOf = '';
@@ -313,14 +314,23 @@ function consolidatedMapPanel(report, rows) {
     ${!decisionPreferences ? `<p role="status">${decisionPreferencesError?'Matriz de produtos indisponível. Atualize a página para tentar novamente.':'Aguardando a matriz de produtos.'}</p>` : ''}
     ${!report && legacyHasClientRows() ? '<p role="status">Envie a posição por cliente ou um relatório consolidado com uma linha por referência.</p>' : ''}
     ${state.productionError ? `<p role="status">Programado a conferir · ${esc(state.productionError)}</p>` : ''}
-    ${purchaseSummary(rows,purchaseFilter)}
+    <nav class="lr150-dimension-nav lr150-purchase-scenarios" aria-label="Cenário de compra">
+      ${Object.entries(scenarioNames).map(([scenario,label])=>`<button type="button" id="lr150-scenario-${scenario}"
+        data-purchase-scenario="${scenario}" class="${scenario===purchaseScenario?'active':''}" aria-pressed="${scenario===purchaseScenario}">${label}</button>`).join('')}
+    </nav>
+    <p>${purchaseScenario==='without'
+      ? 'A compra considera o estoque já disponível na posição e as peças em andamento.'
+      : 'A compra considera o retorno previsto. Abra “Onde buscar” para ver as peças a recolher.'}</p>
+    ${purchaseSummary(rows,purchaseFilter,purchaseScenario)}
     <div class="lr150-purchase-tools"><label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
       <button id="lr150-export-purchases" type="button" class="lr150-export" ${rows.some(row=>row.purchase.status==='buy')?'':'disabled'}>Exportar lista de compras</button>
+      ${purchaseScenario==='with' ? `<button id="lr150-export-collection" type="button" class="lr150-export"
+        ${rows.some(row=>row.purchase.status!=='review'&&row.purchase.collect>0)?'':'disabled'}>Exportar lista de recolhimento</button>` : ''}
     </div>
     <p>Vermelho até 6 trocas completas · Amarelo com 7 · Verde a partir de 8</p>
     <div data-client-dimension-results>${purchaseResults(rows,purchaseFilter,clientSearch,state.cloudCanWrite)}</div>
     <details><summary>Regra de compra</summary>
-      <p>As trocas atuais dividem o estoque útil pela média diária. A meta cadastrada vale para o total. A reserva GAO vale 2 trocas após envios e recolhimentos confirmados ainda fora do estoque da posição. A compra parte da maior das duas faltas e deduz as peças em andamento. Quando a quantidade muda com o recolhimento, a lista mostra o mínimo a comprar e indica o adicional condicionado ao retorno.</p>
+      <p>As trocas atuais dividem o estoque útil pela média diária. A meta cadastrada vale para o total. A reserva GAO vale 2 trocas após os envios previstos. A compra parte da maior das duas faltas e deduz as peças em andamento. No cenário com recolhimento, considere a quantidade indicada após confirmar o retorno. O excedente é o estoque na posição menos o ideal do cliente.</p>
     </details>
   </section>`;
 }
@@ -827,6 +837,14 @@ function bindIdealInputs() {
 }
 
 function bind(mapRows) {
+  document.querySelectorAll('[data-purchase-scenario]').forEach(button => {
+    button.onclick = () => {
+      if (purchaseScenario===button.dataset.purchaseScenario) return;
+      purchaseScenario=button.dataset.purchaseScenario;
+      purchaseFilter='all';
+      render();
+    };
+  });
   document.querySelectorAll('[data-consolidated-filter]').forEach(button => {
     button.onclick = () => { purchaseFilter = button.dataset.consolidatedFilter; render(); };
   });
@@ -836,15 +854,19 @@ function bind(mapRows) {
     document.querySelector('[data-client-dimension-results]').innerHTML = purchaseResults(mapRows,purchaseFilter,clientSearch,state.cloudCanWrite);
     bindIdealInputs();
   };
-  const exportPurchases = document.querySelector('#lr150-export-purchases');
-  if (exportPurchases) exportPurchases.onclick = () => {
-    const url=URL.createObjectURL(new Blob([purchaseCsv(mapRows)],{type:'text/csv;charset=utf-8'}));
+  const exportCsv=(csv,name)=>{
+    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
     const link=document.createElement('a');
     link.href=url;
-    link.download='lista-compras-enxoval.csv';
+    link.download=name+'.csv';
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
+  const exportPurchases = document.querySelector('#lr150-export-purchases');
+  if (exportPurchases) exportPurchases.onclick=()=>exportCsv(purchaseCsv(mapRows,purchaseScenario),
+    purchaseScenario==='with'?'lista-compras-com-recolhimento':'lista-compras-sem-recolher');
+  const exportCollection = document.querySelector('#lr150-export-collection');
+  if (exportCollection) exportCollection.onclick=()=>exportCsv(collectionCsv(mapRows),'lista-recolhimento-clientes');
   const clientDate = document.querySelector('#lr150-client-asof');
   if (clientDate) clientDate.onchange = () => { clientAsOf = clientDate.value; };
   const clientFile = document.querySelector('#lr150-client-file');
@@ -975,7 +997,7 @@ function render() {
   const report = currentClientReport();
   const useAggregate = !legacyHasClientRows() && state.rows.some(row=>row.estoqueProjecaoCompleto
     && row.estoqueIdealProjecao!=null && row.sugestaoEnvioProjecao!=null)
-    && (!report || report.as_of<=state.asOf);
+    && (!report || (report.as_of<=state.asOf && !report.rows.every(row=>row.shipment!=null && row.clientIdeal!=null)));
   const mapReport = useAggregate ? null : report;
   const rows = mapReport ? dimensionByClient(mapReport.rows, idealReferences, true)
     : legacyHasClientRows() ? [] : state.rows.filter(row=>row.produtoId).map(row=>aggregatePurchaseRow(row));
@@ -986,7 +1008,7 @@ function render() {
       const pendingServiceOrders=factionQuantityFor(reference,state.serviceOrderMap);
       const programmed=state.coverageReady ? pendingTracking+pendingServiceOrders : null;
       return {...row,programmed,pendingTracking,pendingServiceOrders,
-        purchase:consolidatedPurchase({...row,programmed})};
+        purchase:consolidatedPurchase({...row,programmed},purchaseScenario)};
     }) : [];
   window.GAO_LINEN_SOURCE_UPDATED_AT = mapReport ? null : state.cloudUpdatedAt || null;
   window.GAO_LINEN_NEED_SNAPSHOT = mapRows.map(row=>{

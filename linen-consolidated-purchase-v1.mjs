@@ -1,41 +1,60 @@
 const sum = values => values.reduce((total,value)=>total+value,0);
 const ceiling = value => Math.ceil(Number(value.toFixed(8)));
 
-export function consolidatedPurchase({daily,ideal,central,clients,programmed,reserve=2}){
-  const pending = reason=>({status:'review',reason,quantity:null,quantityToBuy:0});
-  if (!(daily>0)) return pending('Sem média diária');
-  if (!(ideal>0) || !(reserve>=0)) return pending('Meta de trocas a conferir');
-  if (!Number.isFinite(central) || central<0) return pending('Estoque GAO incompleto ou divergente');
-  if (!clients.length || clients.some(row=>[row.shipment,row.clientIdeal,row.atClient].some(value=>!Number.isFinite(value) || value<0))) {
-    return pending('Falta estoque ideal do cliente ou sugestão de envio');
+const review = (reason, details={})=>({...details,status:'review',reason,quantityToBuy:0});
+
+export function consolidatedPurchase({daily,ideal,central,clients,programmed,reserve=2}, scenario='without'){
+  if (!(daily>0)) return review('Sem média diária');
+  if (!(ideal>0) || !(reserve>=0)) return review('Meta de trocas a conferir');
+  if (!Number.isFinite(central) || central<0) return review('Estoque GAO incompleto ou divergente');
+  if (!clients.length || clients.some(row=>[row.shipment,row.atClient].some(value=>!Number.isFinite(value) || value<0))) {
+    return review('Falta estoque no cliente ou sugestão de envio');
   }
   const shipment=sum(clients.map(row=>row.shipment));
-  const excesses=clients.map(row=>Math.max(0,row.atClient-row.clientIdeal));
-  if (clients.some((row,i)=>row.confirmedReturn!=null &&
-    (!Number.isFinite(row.confirmedReturn) || row.confirmedReturn<0 || row.confirmedReturn>excesses[i]))) {
-    return pending('Recolhimento confirmado excede o saldo a recolher');
-  }
-  const returned=sum(clients.map(row=>row.confirmedReturn??0));
-  const potential=sum(clients.map((row,i)=>Math.max(0,excesses[i]-(row.confirmedReturn??0))));
   const client=sum(clients.map(row=>row.atClient));
   const totalTarget=ceiling(daily*ideal), reserveTarget=ceiling(daily*reserve);
   const networkGap=Math.max(0,totalTarget-client-central);
-  const balance=central-shipment+returned;
+  const initialBalance=central-shipment;
+  const base={totalTarget,reserveTarget,networkGap,shipment,programmed};
+
+  const hasClientTargets=clients.every(row=>Number.isFinite(row.clientIdeal) && row.clientIdeal>=0);
+  const sources=hasClientTargets ? clients.map(row=>({
+    clientId:row.client, clientName:row.clientName, atClient:row.atClient, clientIdeal:row.clientIdeal,
+    excess:Math.max(0,Math.floor(row.atClient-row.clientIdeal)), confirmed:row.confirmedReturn??0
+  })) : [];
+  const validReturns=hasClientTargets && sources.every(row=>Number.isInteger(row.confirmed)
+    && row.confirmed>=0 && row.confirmed<=row.excess);
+  if (scenario==='with' && !validReturns) return review(hasClientTargets
+    ? 'Recolhimento confirmado excede o saldo a recolher ou tem quantidade inválida'
+    : 'Falta estoque ideal do cliente para apurar o excedente',base);
+
+  const validProgrammed=Number.isFinite(programmed) && programmed>=0;
+  const usefulReturn=Math.max(0,ceiling(reserveTarget-initialBalance-Math.max(networkGap,validProgrammed?programmed:0)));
+  const pickList=[];
+  let remaining=usefulReturn;
+  if (scenario==='with') {
+    const ordered=[...sources].sort((a,b)=>b.excess-a.excess || String(a.clientId).localeCompare(String(b.clientId)));
+    for (const useConfirmed of [true,false]) {
+      for (const row of ordered) {
+        const quantity=Math.min(remaining,useConfirmed?row.confirmed:row.excess-row.confirmed);
+        if (!quantity) continue;
+        remaining-=quantity;
+        pickList.push({...row,quantity,status:useConfirmed?'Confirmado, aguardando entrada':'A combinar'});
+      }
+    }
+  }
+  const collect=sum(pickList.map(row=>row.quantity));
+  const potential=validReturns ? sum(sources.map(row=>row.excess)) : null;
+  const returned=validReturns ? sum(sources.map(row=>row.confirmed)) : null;
+  const balance=initialBalance+collect;
   const reserveGap=Math.max(0,reserveTarget-balance);
   const gross=Math.max(networkGap,reserveGap);
-  const net = quantity=>Math.max(0,ceiling(quantity-(programmed??0)));
-  const quantity=net(gross);
-  const withReturns=net(Math.max(networkGap,reserveGap-potential));
-  const details={quantity,withReturns,programmed,gross,client,central,shipment,returned,potential,
-    balance,totalTarget,reserveTarget,networkGap,reserveGap};
-  if(balance<0) return {...details,status:'review',quantityToBuy:0,reason:'Saldo GAO insuficiente para os envios previstos'};
-  if (!gross) return {...details,status:'none',quantityToBuy:0};
-  if (!Number.isFinite(programmed) || programmed<0) return {...details,status:'review',quantityToBuy:0,
-    reason:'Aguardando confirmação do programado'};
-  if (!quantity) return {...details,status:'none',quantityToBuy:0};
-  if (!withReturns) return {...details,status:'return',quantityToBuy:0,
-    reason:'A compra pode zerar se o excedente voltar'};
-  return {...details,status:'buy',quantityToBuy:withReturns};
+  const details={...base,gross,balance,reserveGap,potential,returned,collect,pickList};
+  if (balance<0) return review('Saldo GAO insuficiente para os envios previstos',details);
+  if (gross>0 && !validProgrammed) return review('Aguardando confirmação do programado',details);
+  const quantityToBuy=Math.max(0,ceiling(gross-(programmed??0)));
+  const status=quantityToBuy>0?'buy':collect>0?'return':'none';
+  return {...details,status,quantityToBuy};
 }
 
 export function aggregatePurchaseRow(row) {
@@ -50,7 +69,7 @@ export function aggregatePurchaseRow(row) {
       shipment:row.sugestaoEnvioProjecao,confirmedReturn:row.recolhimentoConfirmado}]};
 }
 
-const labels={buy:'Comprar agora',review:'A conferir',return:'Dependente de recolhimento',none:'Sem compra'};
+const labels={buy:'Comprar agora',review:'A conferir',return:'Só recolhimento',none:'Sem compra'};
 const stockLabels={area:'Área crítica',market:'Mercado',depot:'Depósito GAO',
   rewash:'Relave',quality:'Qualidade',finishing:'Desengoma'};
 const esc=value=>String(value??'').replace(/[&<>"']/g,character=>({
@@ -81,9 +100,6 @@ export function purchaseResults(rows,filter,search,canEdit){
       const exchanges=networkStock!=null&&row.daily>0 ? Math.floor(networkStock/row.daily) : null;
       const grade=exchanges===null?'unknown':exchanges>=8?'green':exchanges>=7?'yellow':'red';
       const decision=p.status==='buy' ? `Comprar ${pieces(p.quantityToBuy)}` : labels[p.status];
-      const additional=p.status==='buy'&&p.quantity>p.quantityToBuy
-        ? ` · até mais ${pieces(p.quantity-p.quantityToBuy)} se o excedente não voltar` : '';
-      const conditional=p.status==='return' ? `Até ${pieces(p.quantity)} se o excedente não voltar.` : '';
       return `<tr>
         <td><strong>${esc(row.name)}</strong><small>${esc(row.product)} · ${esc(row.category)}</small></td>
         <td><div class="lr150-data-grid">
@@ -104,7 +120,7 @@ export function purchaseResults(rows,filter,search,canEdit){
         </div></td>
         <td class="lr150-purchase-decision">
           <strong data-purchase-status="${p.status}">${decision}</strong>
-          ${additional||conditional ? `<small>${additional.replace(/^ · /,'')||conditional}</small>` : ''}
+          ${p.collect>0&&p.status!=='review' ? `<small>Buscar ${pieces(p.collect)} nos clientes</small>` : ''}
           ${p.status==='review'&&p.gross>0 ? `<small>Falta em avaliação · ${pieces(p.gross)}</small>` : ''}
           ${p.reason ? `<small>${esc(p.reason)}</small>` : ''}
           <small>Em andamento · ${pieces(row.programmed)}</small>
@@ -113,39 +129,59 @@ export function purchaseResults(rows,filter,search,canEdit){
             ${cell('Déficit total',pieces(p.networkGap))}
             ${cell('Estoque útil GAO',pieces(row.central))}
             ${cell('Envio sugerido',pieces(p.shipment))}
-            ${cell('Recolhimento confirmado',pieces(p.returned))}
-            ${cell('Excedente a confirmar',pieces(p.potential))}
+            ${cell('Aguardando entrada na GAO',pieces(p.returned))}
+            ${cell('Excedente calculado nos clientes',pieces(p.potential))}
+            ${cell('Recolhimento usado no cálculo',pieces(p.collect))}
             ${cell('GAO após movimentações',pieces(p.balance))}
             ${cell('Reserva GAO · 2 trocas',pieces(p.reserveTarget))}
             ${cell('Falta na reserva',pieces(p.reserveGap))}
             ${cell('Maior falta antes dos pedidos',pieces(p.gross))}
           </div></details>
+          ${p.collect>0&&p.status!=='review' ? `<details><summary>Onde buscar</summary>
+            <ul>${p.pickList.map(item=>`<li><strong>${esc(item.clientName||'Cliente a identificar')}</strong> · ${pieces(item.quantity)} · ${item.status}
+              <small>Estoque da posição ${pieces(item.atClient)} · ideal no cliente ${pieces(item.clientIdeal)} · excedente ${pieces(item.excess)}</small></li>`).join('')}</ul>
+            ${p.pickList.some(item=>!item.clientName) ? '<small>Use a posição detalhada por cliente para identificar os locais.</small>' : ''}
+          </details>` : ''}
         </td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 
-export function purchaseSummary(rows,filter){
+export function purchaseSummary(rows,filter,scenario){
   return `<nav class="lr150-purchase-summary" aria-label="Filtrar decisão">
-    ${['buy','review','return','all'].map(status=>{
+    ${(scenario==='with'?['buy','return','review','all']:['buy','review','all']).map(status=>{
       const selected=status==='all'?rows:rows.filter(row=>row.purchase.status===status);
-      const units=selected.reduce((total,row)=>total+(row.purchase.quantityToBuy??0),0);
+      const units=selected.reduce((total,row)=>total+(status==='return'?row.purchase.collect:row.purchase.quantityToBuy),0);
       return `<button type="button" data-consolidated-filter="${status}" aria-pressed="${status===filter}">
         <strong>${status==='all'?'Todos os itens':labels[status]}</strong>
-        <span>${format(selected.length)} referências${status==='buy'?' · '+pieces(units):''}</span>
+        <span>${format(selected.length)} referências${['buy','return'].includes(status)?' · '+pieces(units):''}</span>
       </button>`;
     }).join('')}
   </nav>`;
 }
 
-export function purchaseCsv(rows){
+function asCsv(rows){
   const quoted=value=>{
     const text=String(value??'');
     const safe=typeof value==='string' && /^\s*[=+@-]/.test(text) ? "'"+text : text;
     return '"'+safe.replaceAll('"','""')+'"';
   };
-  return '\uFEFF'+[
-    ['Referência','Peça','Quantidade a comprar','Em andamento','Adicional sem recolhimento'],
+  return '\uFEFF'+rows.map(row=>row.map(quoted).join(';')).join('\r\n');
+}
+
+export const scenarioNames={without:'Comprar sem recolher',with:'Comprar com recolhimento'};
+
+export function purchaseCsv(rows,scenario='without'){
+  return asCsv([
+    ['Referência','Peça','Quantidade a comprar','Em andamento','Recolhimento necessário','Cenário'],
     ...rows.filter(row=>row.purchase.status==='buy').sort((a,b)=>b.purchase.quantityToBuy-a.purchase.quantityToBuy)
-      .map(row=>[row.product,row.name,row.purchase.quantityToBuy,row.programmed,row.purchase.quantity-row.purchase.quantityToBuy])
-  ].map(row=>row.map(quoted).join(';')).join('\r\n');
+      .map(row=>[row.product,row.name,row.purchase.quantityToBuy,row.programmed,row.purchase.collect,scenarioNames[scenario]])
+  ]);
+}
+
+export function collectionCsv(rows){
+  return asCsv([
+    ['Cliente','Referência','Peça','Quantidade a recolher','Situação'],
+    ...rows.filter(row=>row.purchase.status!=='review').flatMap(row=>(row.purchase.pickList??[])
+      .map(item=>[item.clientName||'Identificar cliente',row.product,row.name,item.quantity,item.status]))
+  ]);
 }
