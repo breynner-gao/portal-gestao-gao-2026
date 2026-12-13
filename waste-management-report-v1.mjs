@@ -34,21 +34,79 @@ export function wasteReportDateRange(start,end,today) {
   };
 }
 
-export function wasteReportForecast(payments,runDate) {
-  const currentMonth=runDate.slice(0,7);
-  const totals=Object.fromEntries(carriers.map(company=>[company,new Map()]));
-  for(const company of carriers){
+const sumKnown=values=>{
+  const recorded=values.filter(Number.isFinite);
+  return recorded.length?recorded.reduce((sum,value)=>sum+value,0):null;
+};
+const isDocumented=item=>Number.isFinite(item.weight)&&item.weight>0&&
+  !['Pendente de documento por coleta','PDF indisponível','Possível duplicidade operacional'].includes(item.status);
+const schedule=[[1,3,5],[2,4,6]];
+const dayOfWeek=date=>new Date(date+'T00:00:00Z').getUTCDay();
+const monthDays=month=>{
+  const lastDay=new Date(nextMonth(month,1)+'-01T00:00:00Z');
+  lastDay.setUTCDate(0);
+  return Array.from({length:lastDay.getUTCDate()},(_,index)=>month+'-'+String(index+1).padStart(2,'0'));
+};
+
+export function wasteReportSpending({payments,events,budgets,start,end,runDate}) {
+  const current=runDate.slice(0,7);
+  const first=start.slice(0,7),last=end.slice(0,7);
+  const inMonths=month=>month>=first&&month<=last;
+  const paid=carriers.map(company=>{
+    const months=new Map();
     for(const [due,cents] of payments?.[company]??[]){
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(due)||!Number.isInteger(cents)||cents<0)continue;
+      if(!isIsoDay(due)||!Number.isInteger(cents)||cents<0)continue;
       const month=nextMonth(due.slice(0,7),-1);
-      totals[company].set(month,(totals[company].get(month)??0)+cents);
+      months.set(month,(months.get(month)??0)+cents);
     }
-  }
-  const basis=[...totals.indcom.keys()].filter(month=>month<currentMonth&&totals.bioreverse.has(month)).sort().slice(-3);
-  const average=carriers.map(company=>basis.length ? Math.round(
-    basis.reduce((sum,month)=>sum+totals[company].get(month),0)/basis.length) : null);
-  const period=[1,2,3].map(step=>nextMonth(currentMonth,step));
-  return {basis,period,average,total:basis.length ? average[0]+average[1] : null};
+    return months;
+  });
+  const documented=events.filter(item=>isIsoDay(item.date)&&item.date<=runDate&&isDocumented(item));
+  const selected=documented.filter(item=>item.date>=start&&item.date<=end);
+  const basisStart=nextMonth(current,-3)+'-01';
+  const profiles=carriers.map(company=>{
+    const days=new Map();
+    for(const item of documented){
+      if(item.carrier.toLowerCase()!==company||item.date<basisStart||item.date.slice(0,7)>=current)continue;
+      const list=days.get(item.date)??[];
+      list.push(item);
+      days.set(item.date,list);
+    }
+    const pricedDays=[...days.values()].filter(items=>items.every(item=>Number.isFinite(item.cents)));
+    const priced=pricedDays.flat();
+    const count=pricedDays.length;
+    return {count,kgPerDay:count?sumKnown(priced.map(item=>item.weight))/count:null,
+      centsPerDay:count?sumKnown(priced.map(item=>item.cents))/count:null};
+  });
+  const projection=[0,1,2,3].map(step=>{
+    const month=nextMonth(current,step);
+    const futureDays=monthDays(month).filter(date=>date>runDate);
+    const byCompany=profiles.map((profile,index)=>{
+      const count=futureDays.filter(date=>schedule[index].includes(dayOfWeek(date))).length;
+      return {count,cents:count===0?0:profile.count?Math.round(count*profile.centsPerDay):null,
+        weight:count===0?0:profile.count?Math.round(count*profile.kgPerDay):null};
+    });
+    return {month,byCompany,count:byCompany.reduce((sum,row)=>sum+row.count,0),
+      projected:byCompany.every(row=>row.cents!=null)?sumKnown(byCompany.map(row=>row.cents)):null,
+      projectedWeight:byCompany.every(row=>row.weight!=null)?sumKnown(byCompany.map(row=>row.weight)):null};
+  });
+  const months=new Set([...paid.flatMap(map=>[...map.keys()]),...selected.map(item=>item.date.slice(0,7)),
+    ...(budgets?.keys()??[])].filter(inMonths));
+  const finance=[...months].sort().map(month=>{
+    const [indcom,bioreverse]=paid.map(map=>map.get(month)??null);
+    const items=selected.filter(item=>item.date.startsWith(month));
+    return {month,indcom,bioreverse,paid:sumKnown([indcom,bioreverse]),budget:budgets?.get(month),
+      estimate:sumKnown(items.map(item=>item.cents)),weight:sumKnown(items.map(item=>item.weight)),
+      unpriced:items.filter(item=>!Number.isFinite(item.cents)).length};
+  });
+  const monthToDate=documented.filter(item=>item.date.startsWith(current));
+  const currentEstimate=sumKnown(monthToDate.map(item=>item.cents));
+  const currentUnpriced=monthToDate.filter(item=>!Number.isFinite(item.cents)).length;
+  const currentCutoff=monthToDate.map(item=>item.date).sort().at(-1);
+  return {finance,projection,profiles,basisStart,currentEstimate,currentUnpriced,currentCutoff,
+    currentClosing:currentEstimate!=null&&projection[0].projected!=null?currentEstimate+projection[0].projected:null,
+    paidInScope:sumKnown(finance.map(row=>row.paid)),estimateInScope:sumKnown(selected.map(item=>item.cents)),
+    unpricedInScope:selected.filter(item=>!Number.isFinite(item.cents)).length};
 }
 
 const table = (head,rows) => `<div class="table-wrap"><table><thead><tr>${head.map(item=>`<th scope="col">${escape(item)}</th>`).join('')}</tr></thead>
@@ -81,7 +139,7 @@ export async function embedWasteReportPdfs(manifests,readPdf,{maxBytes=25*1024*1
 }
 
 export function renderWasteManagementReport({
-  period,runDate,dates,totals,finance,forecast,comparison,weekly,manifests,pdfs=new Map(),includePdfs=false,sourceCutoffs={}
+  period,runDate,dates,totals,spending,comparison,weekly,manifests,pdfs=new Map(),includePdfs=false,sourceCutoffs={}
 }) {
   const styles=`
 *{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:#153347;background:#eff4f6;margin:0}
@@ -92,20 +150,28 @@ section,details{background:white;margin:14px 0;border-radius:9px;padding:18px;bo
 .card strong{display:block;font-size:20px}.card span,small{color:#406271}.table-wrap{overflow:auto}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:7px 9px;border-bottom:1px solid #d9e6eb;vertical-align:top}
 th{background:#eaf1f5}.chart{display:grid;gap:5px;margin:12px 0}
-.chart-row{display:grid;grid-template-columns:minmax(100px,155px) 1fr auto;gap:8px;align-items:center;font-size:12px}
+.chart-row{display:grid;grid-template-columns:minmax(110px,155px) 1fr minmax(85px,auto);gap:8px;align-items:center;font-size:12px}
 .track{background:#eef4f6;border-radius:4px;height:10px}.track span{display:block;height:100%;background:#346797;border-radius:4px}
-.track .projected{background:#008579}summary{cursor:pointer;font-weight:700}a{color:#086454}details[open] summary{margin-bottom:10px}
+.track .estimate{background:#835912}.track .projected{background:#008579}.chart-month{margin:0;padding:9px}.chart-month .chart-row{font-weight:400;margin-top:5px}.chart-row b{text-align:right}.chart-month[open] summary{margin-bottom:4px}summary{cursor:pointer;font-weight:700}a{color:#086454}details[open] summary{margin-bottom:10px}
 @media print{body{background:white}main{width:100%;margin:0}header{background:white;color:#153347;padding:8px 0}section,details{padding:10px}tr{break-inside:avoid}}
 `;
-  const chartRows=[
-    ...finance.map(row=>({month:row.month,value:row.paid,kind:'Baixas'})),
-    ...forecast.period.map(month=>({month,value:forecast.total,kind:'Previsão'}))
-  ].filter(row=>Number.isFinite(row.value));
-  const maxValue=Math.max(1,...chartRows.map(row=>row.value));
-  const chart=chartRows.length ? `<div class="chart" aria-label="Gráfico de gastos">
-    ${chartRows.map(row=>`<div class="chart-row"><span>${escape(label(row.month))} · ${row.kind}</span>
-      <div class="track"><span class="${row.kind==='Previsão'?'projected':''}" style="width:${Math.max(0,row.value)/maxValue*100}%"></span></div>
-      <b>${brl(row.value)}</b></div>`).join('')}</div>` : '';
+  const {finance,projection,profiles,basisStart,currentEstimate,currentUnpriced,currentCutoff,currentClosing,
+    paidInScope,estimateInScope,unpricedInScope}=spending;
+  const series=[['Pago','paid'],['Coletas realizadas (MTR)','estimate'],['Coletas futuras','projected']];
+  const chartByMonth=new Map(finance.map(row=>[row.month,row]));
+  for(const row of projection)chartByMonth.set(row.month,{...chartByMonth.get(row.month),...row});
+  const chartRows=[...chartByMonth.values()].sort((a,b)=>a.month.localeCompare(b.month));
+  const maxValue=Math.max(1,...chartRows.flatMap(row=>series.map(([,key])=>row[key]??0)));
+  const chart=`<div class="chart" aria-label="Gráfico de gastos por mês">
+    ${chartRows.map(row=>`<details class="chart-month"><summary>${escape(label(row.month))}
+      ${series.map(([name,key])=>`<span class="chart-row"><span>${escape(name)}</span>
+        <span class="track" aria-hidden="true"><span class="${key}" style="width:${Math.max(0,row[key]??0)/maxValue*100}%"></span></span>
+        <b>${brl(row[key])}</b></span>`).join('')}</summary>
+      <p>Baixas por competência · Indicom ${brl(row.indcom)} · Bioreverse ${brl(row.bioreverse)}.</p>
+      ${row.estimate!=null?`<p>MTRs no recorte · ${kg(row.weight)} kg${row.unpriced?' · '+row.unpriced+' sem valor apurado':''}.</p>`:''}
+      ${row.byCompany?`<p>Projeção · ${row.count} coletas · ${row.projectedWeight==null?'peso sem base':kg(row.projectedWeight)+' kg'}.</p>
+        <p>Indicom ${brl(row.byCompany[0].cents)} (${row.byCompany[0].count} coletas) · Bioreverse ${brl(row.byCompany[1].cents)} (${row.byCompany[1].count} coletas).</p>`:''}
+    </details>`).join('')}</div>`;
   const manifestTable=manifests.map(row=>{
     const pdf=pdfs.get(row.attachment?.path);
     const status=pdf ? 'PDF incluído' : row.attachment ? 'Anexo disponível no Portal' :
@@ -119,20 +185,27 @@ th{background:#eaf1f5}.chart{display:grid;gap:5px;margin:12px 0}
 <title>GAO · Relatório de resíduos</title><style>${styles}</style><main>
 <header><small style="color:#c1e4df">GAO LAVANDERIA · GERÊNCIA DE QUALIDADE</small><h1>Relatório gerencial de resíduos</h1>
 <p>${escape(period)} · ${escape(dates)} · Emitido em ${escape(day(runDate))}</p></header>
-<section><h2>Resumo do período</h2><div class="cards">
-${card('Total estimado pelos MTRs',brl(totals.mtr))}${card('Roupa triada na GAO',kg(totals.triaged)+' kg')}
+<section><h2>Gasto e previsão de coletas</h2><div class="cards">
+${card('Pago nas competências do recorte',brl(paidInScope))}${card('Coletas do recorte · estimativa pelos MTRs',brl(estimateInScope))}
+${card('Coletas restantes neste mês · previsão',brl(projection[0].projected))}${card('Fechamento estimado deste mês',brl(currentClosing))}
+</div>
+<p>O valor pago vem das baixas. O valor dos MTRs é uma estimativa das coletas já realizadas. Eles podem se referir às mesmas coletas e não devem ser somados.${unpricedInScope?' Há '+unpricedInScope+' MTR(s) do recorte sem valor apurado.':''}</p>
+<p>${currentEstimate!=null?`Neste mês, há ${brl(currentEstimate)} estimados pelos MTRs disponíveis até ${day(currentCutoff)}${currentUnpriced?', com '+currentUnpriced+' MTR(s) sem valor apurado':''}. O fechamento soma esse valor à previsão de ${projection[0].count} coletas após a emissão. Dias sem registro até a emissão podem deixar o fechamento parcial.`:'O fechamento deste mês aguarda MTR com custo apurado.'}</p>
+<p>Abra um mês no gráfico para conferir os valores por coletora, os pesos e o número de coletas projetadas.</p>${chart}
+<p>As baixas são mostradas pelo mês anterior ao vencimento e incluem a competência inteira. Baixas conferidas em ${escape(day(sourceCutoffs.payments))}. O traço indica valor indisponível.</p>
+<details><summary>Baixas por coletora e orçamento</summary>${table(['Competência','Pago Indicom','Pago Bioreverse','Total de baixas','Orçamento'],
+ finance.map(row=>[label(row.month),brl(row.indcom),brl(row.bioreverse),brl(row.paid),brl(row.budget)]))}</details>
+<p>A previsão multiplica os dias de coleta previstos pelo custo médio e peso médio por dia de coleta em cada empresa. Base de ${escape(day(basisStart))} até o fim do mês anterior, com ${profiles[0].count} dias com custo apurado da Indicom e ${profiles[1].count} da Bioreverse. A escala regular considera Indicom às segundas, quartas e sextas e Bioreverse às terças, quintas e sábados. Feriados e remanejamentos podem alterar o resultado.</p>
+${table(['Coletora','Dias na base','Custo médio por dia de coleta','Peso médio (kg)'],profiles.map((profile,index)=>[
+  ['Indicom','Bioreverse'][index],profile.count,brl(profile.centsPerDay),kg(profile.kgPerDay)
+]))}
+${table(['Período de previsão','Coletas','Resíduos (kg)','Indicom','Bioreverse','Gasto previsto'],projection.map((row,index)=>[
+  label(row.month)+(index===0?' · após emissão':''),row.count,kg(row.projectedWeight),...row.byCompany.map(item=>brl(item.cents)),brl(row.projected)
+]))}</section>
+<section><h2>Custo por kg de roupa triada</h2><div class="cards">
+${card('MTRs usados como base do indicador',brl(totals.mtr))}${card('Roupa triada na GAO',kg(totals.triaged)+' kg')}
 ${card('Custo estimado por kg triado',formatWasteCostCents(totals.perKg))}${card('Meta da GAO',formatWasteCostCents(totals.target))}
-</div><p>Estimativa calculada pelos MTRs lançados. O indicador usa roupa triada e MTRs com cobertura compatível. ${escape(totals.note)}</p></section>
-<section><h2>Financeiro por competência</h2>${chart}<p>Os valores mensais incluem a competência completa, mesmo com filtro por semana ou dia.</p>
-${table(['Competência','Pago Indicom','Pago Bioreverse','Total de baixas','Orçamento'],
- finance.map(row=>[label(row.month),brl(row.indcom),brl(row.bioreverse),brl(row.paid),brl(row.budget)]))}
-<p>Competência corresponde ao mês anterior ao vencimento. Baixas conferidas em ${escape(day(sourceCutoffs.payments))}. Traço indica ausência de base.</p></section>
-<section><h2>Previsão dos próximos 3 meses</h2>
-<p>${forecast.basis.length?`Média de ${escape(forecast.basis.map(label).join(', '))}, competências com baixa das duas coletoras. `:'Histórico conjunto insuficiente. '}Previsão sujeita à variação dos volumes e tarifas.</p>
-${table(['Mês','Indicom','Bioreverse','Total previsto'],[
-  ...forecast.period.map(month=>[label(month),...forecast.average.map(brl),brl(forecast.total)]),
-  ['3 meses',...forecast.average.map(v=>brl(v==null?null:v*3)),brl(forecast.total==null?null:forecast.total*3)]
-])}</section>
+</div><p>O indicador usa somente roupa triada e MTRs lançados com cobertura compatível. ${escape(totals.note)}</p></section>
 <details><summary>Comparativo semanal e auditoria de pesos</summary>
 ${table(['Semana ISO','Indicom (R$)','Bioreverse (R$)','MTR total (R$)','Custo por kg triado'],weekly.map(row=>[row.week,...row.byCompany.map(brl),brl(row.total),formatWasteCostCents(row.perKg)]))}
 <p>Desvio = peso das coletoras menos lixo GAO, no mesmo intervalo. A tolerância é de ±5% sobre o lixo GAO. Intervalos iniciados antes da data inicial ficam pendentes para comparação.</p>

@@ -1,6 +1,6 @@
 import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
 import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=18';
-import { embedWasteReportPdfs, renderWasteManagementReport, wasteReportDateRange, wasteReportForecast } from './waste-management-report-v1.mjs?v=1';
+import { embedWasteReportPdfs, renderWasteManagementReport, wasteReportDateRange, wasteReportSpending } from './waste-management-report-v1.mjs?v=2';
 
 const references = {
   workbook:'Planilha de auditoria',
@@ -233,7 +233,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   </section>
   <section class="waste-section" aria-labelledby="wa-report-title">
     <h3 id="wa-report-title">Relatório gerencial de resíduos</h3>
-    <p class="waste-sub">Escolha as datas para emitir o histórico, a previsão e a auditoria das coletas.</p>
+    <p class="waste-sub">Escolha as datas para ver o valor pago, o custo das coletas e a previsão no mesmo relatório.</p>
     <div class="waste-audit-filters">
       <label>Data inicial <input type="date" id="wa-report-start" required></label>
       <label>Data final <input type="date" id="wa-report-end" required></label>
@@ -805,13 +805,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
           perKg:costs.perKg,target:WASTE_COST_TARGET,
           note:cutoff?'Os pesos usados no custo vão até '+date(cutoff)+', data do último MTR no recorte.':'Nenhum MTR lançado no recorte.'
         },
-        finance:[...new Set(scoped.map(row=>row.d.slice(0,7)))].sort().map(key=>{
-          const dataForMonth=periodRows.filter(row=>row.d.startsWith(key));
-          const finance=operatingMetrics(dataForMonth,payments,false);
-          return {month:key,indcom:finance.companies[0].paid,bioreverse:finance.companies[1].paid,
-            paid:finance.totalPaid,budget:budgetByMonth.get(key)};
-        }),
-        forecast:wasteReportForecast(payments,runDate),
+        spending:wasteReportSpending({payments,events,budgets:budgetByMonth,start,end,runDate}),
         comparison:collectionDivergences(intervals.filter(row=>inScope(row.date))
           .map(row=>range.coversInterval(row)?row:{...row,gaoWaste:null})).weekly,
         weekly:weeklyMtrCosts(costRows,scopedMtrs,liveWeek),

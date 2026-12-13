@@ -85,7 +85,7 @@ function bind(root){
       const stateQuery='/rest/v1/chemical_portal_state?state_key=eq.gao.chemicals.waste.v1&select=payload';
       const [response,{mountAudit},budgets,liveCollections,semandRecords]=await Promise.all([
         fetch(project+query,{headers:headers()}),
-        import('/waste-audit-panel-v1.mjs?v=32'),
+        import('/waste-audit-panel-v1.mjs?v=33'),
         readBudgets().catch(()=>null),
         fetch(project+stateQuery,{headers:headers(),cache:'no-store'})
           .then(async result=>result.ok ? (await result.json())[0]?.payload ?? null : null).catch(()=>null),
