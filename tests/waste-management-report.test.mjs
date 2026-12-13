@@ -13,29 +13,46 @@ const spending=wasteReportSpending({
   start:'2026-11-15',end:'2026-12-09',runDate:'2026-12-13'
 });
 
-test('apura baixas mesmo sem peso CRM e separa MTRs do recorte das coletas futuras',()=>{
+test('apura baixas sem triagem e preserva lacunas dos MTRs do mês',()=>{
   assert.equal(spending.paidInScope,100000);
-  assert.equal(spending.finance[0].month,'2026-11');
   assert.equal(spending.finance[0].estimate,null);
   assert.equal(spending.estimateInScope,5000);
   assert.equal(spending.currentEstimate,8000);
   assert.equal(spending.currentUnpriced,1);
   assert.equal(spending.currentCutoff,'2026-12-11');
-  assert.equal(spending.profiles[0].count,1);
-  assert.equal(spending.profiles[1].count,2);
-  assert.deepEqual(spending.projection[0],{month:'2026-12',byCompany:[
-    {count:8,cents:32000,weight:160000},{count:8,cents:24000,weight:80000}],count:16,projected:56000,projectedWeight:240000});
-  assert.equal(spending.currentClosing,64000);
-  assert.deepEqual(spending.projection.map(row=>row.month),['2026-12','2027-01','2027-02','2027-03']);
+  assert.equal(spending.byPrior,null);
+  assert.equal(spending.byCurrent,null);
+  assert.equal(spending.quarterReference,300000);
+  assert.deepEqual(spending.projection.map(row=>row.month),['2027-01','2027-02','2027-03']);
 });
 
-test('mantém projeção indisponível quando falta histórico de uma coletora',()=>{
-  const model=wasteReportSpending({events:[event('2026-11-02','INDCOM',7000)],
+test('projeta fechamento por dias corridos e provisão pelas três últimas competências completas',()=>{
+  const model=wasteReportSpending({
+    payments:{
+      indcom:[['2026-07-20',40000],['2026-08-20',50000],['2026-09-20',60000],['2026-10-20',70000],['2026-11-20',80000]],
+      bioreverse:[['2026-07-21',60000],['2026-08-21',60000],['2026-09-21',60000],['2026-10-21',60000]],
+    },
+    events:[event('2026-11-03','INDCOM',450000),event('2026-11-04','BIOREVERSE',180000),
+      event('2026-12-01','INDCOM',160000),event('2026-12-09','BIOREVERSE',50000)],
+    start:'2026-12-01',end:'2026-12-09',runDate:'2026-12-13'
+  });
+  assert.deepEqual(model.basis,['2026-07','2026-08','2026-09']);
+  assert.equal(model.paidInBasis,360000);
+  assert.equal(model.paidInScope,null);
+  assert.equal(model.monthlyReference,120000);
+  assert.equal(model.quarterReference,360000);
+  assert.equal(model.remaining,22);
+  assert.equal(model.byPrior,672000);
+  assert.equal(model.byCurrent,723333);
+  assert.equal(model.offSchedule,4);
+});
+
+test('mantém previsões indisponíveis quando falta base de uma coletora',()=>{
+  const model=wasteReportSpending({events:[event('2026-12-02','INDCOM',7000)],
     start:'2026-12-01',end:'2026-12-13',runDate:'2026-12-13'});
   assert.equal(model.paidInScope,null);
   assert.equal(model.projection[0].projected,null);
-  assert.equal(model.currentClosing,null);
-  assert.equal(model.projection[0].byCompany[0].cents,56000);
+  assert.equal(model.byCurrent,null);
 });
 
 test('incorpora só PDFs verificados, evita baixar o mesmo anexo e mantém os indisponíveis',async()=>{
@@ -63,10 +80,10 @@ test('gera HTML portátil com valores em centavos, protocolo e documento opciona
     manifests:[{date:'2026-12-09',carrier:'INDCOM',protocol:'123<456',weight:1200,cents:1200,attachment:{path:'um.pdf'}}],
     pdfs:new Map([['um.pdf',{name:'MTR.pdf',data:btoa('%PDF-1.7')}]]),includePdfs:true
   });
-  assert.match(report,/Gasto e previsão de coletas/);
-  assert.match(report,/Coletas futuras/);
+  assert.match(report,/Resumo para decisão/);
+  assert.match(report,/Como foi calculada a previsão/);
   assert.match(report,/1.000,00/);
-  assert.match(report,/560,00/);
+  assert.match(report,/3.000,00/);
   assert.match(report,/1,2 centavos\/kg/);
   assert.match(report,/1,5 centavos\/kg/);
   assert.match(report,/123&lt;456/);

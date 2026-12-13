@@ -1,6 +1,6 @@
 import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
 import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=18';
-import { embedWasteReportPdfs, renderWasteManagementReport, wasteReportDateRange, wasteReportSpending } from './waste-management-report-v1.mjs?v=2';
+import { embedWasteReportPdfs, renderWasteManagementReport, wasteReportDateRange, wasteReportSpending } from './waste-management-report-v1.mjs?v=3';
 
 const references = {
   workbook:'Planilha de auditoria',
@@ -805,7 +805,8 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
           perKg:costs.perKg,target:WASTE_COST_TARGET,
           note:cutoff?'Os pesos usados no custo vão até '+date(cutoff)+', data do último MTR no recorte.':'Nenhum MTR lançado no recorte.'
         },
-        spending:wasteReportSpending({payments,events,budgets:budgetByMonth,start,end,runDate}),
+        spending:wasteReportSpending({payments,events:live.map(item=>({...item,weight:Math.round(item.weight*100)})),
+          budgets:budgetByMonth,start,end,runDate}),
         comparison:collectionDivergences(intervals.filter(row=>inScope(row.date))
           .map(row=>range.coversInterval(row)?row:{...row,gaoWaste:null})).weekly,
         weekly:weeklyMtrCosts(costRows,scopedMtrs,liveWeek),
