@@ -208,9 +208,32 @@ def adapt_chemicals(source, tunnel):
     )
     source = replace_once(source, "price:Number(p.preco_R_L),cost:Number(p.custo_R_kg)",
                           "price:p.preco_R_L==null?null:Number(p.preco_R_L),cost:Number(p.custo_R_kg)")
+    source = replace_once(
+        source,
+        'data-filter-recipe="${i}">${esc(x.name)}',
+        'data-filter-recipe="${i}" aria-expanded="false">${esc(x.name)}'
+    )
+    source = replace_once(source, "if(x.r)openDecisionRecipe(x.source,x.name,x.ws,b)", "openInlineRecipe(x,b)")
     invalid_loads = (ROOT / "dev/chemical-unmatched-loads.js").read_text()
-    return replace_once(source, "renderFormulaCompare();renderRecipeHub();\n\n})();",
-                        "renderFormulaCompare();renderRecipeHub();\n" + invalid_loads + "\n})();")
+    inline_recipe = (ROOT / "dev/chemical-inline-recipe.js").read_text()
+    source = replace_once(source, "renderFormulaCompare();renderRecipeHub();\n\n})();",
+                          "renderFormulaCompare();renderRecipeHub();\n" + invalid_loads + inline_recipe + "\n})();")
+    return replace_once(source, "</style></head>", """
+.d-table-scroll:has(>#dRecipeTable){overflow-anchor:none}
+#dRecipeTable .inline-recipe-row>td{padding:12px;background:#132b3c}
+.inline-recipe-row section{min-width:0}.inline-recipe-row h4{margin:0 0 6px}
+.inline-recipe-row dl,.inline-recipe-controls{display:flex;flex-wrap:wrap;gap:8px}
+.inline-recipe-row dl div{background:#1d3749;padding:7px 10px;border-radius:6px}
+.inline-recipe-row dd{margin:0;font-weight:700}.inline-recipe-row dt{font-size:.85em}
+.inline-recipe-row details{margin-top:10px}.inline-recipe-row details[hidden]{display:none}
+.inline-recipe-controls label{min-width:0;max-width:100%}.inline-recipe-controls select{display:block;max-width:100%}
+.inline-recipe-scroll{overflow:auto}.d-table-scroll #dRecipeTable .inline-recipe-scroll table{min-width:0}
+@media(max-width:700px){
+ #dRecipeTable>tbody>.inline-recipe-row{display:block}
+ #dRecipeTable>tbody>.inline-recipe-row>td::before{display:none}
+ .inline-recipe-scroll td{overflow-wrap:anywhere}
+}
+</style></head>""")
 
 
 def adapt_sewing(source):

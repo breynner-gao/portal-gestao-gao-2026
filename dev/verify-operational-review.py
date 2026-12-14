@@ -7,6 +7,40 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 
+def check_recipe_inline(frame):
+    frame.locator("#fPeriodMode").select_option("week")
+    frame.locator("#fIsoWeek").select_option("2026-12-07")
+    search = frame.locator("#fRecipeSearch")
+    search.fill("LC LEVE")
+    button = frame.locator("#dRecipeTable [data-filter-recipe]").get_by_text("LC LEVE", exact=False)
+    button.scroll_into_view_if_needed()
+    before = button.evaluate("(e) => e.getBoundingClientRect().top")
+    button.click()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    assert abs(button.evaluate("(e) => e.getBoundingClientRect().top") - before) < 3
+    detail = frame.locator("#dRecipeTable .inline-recipe-row")
+    expect(detail).to_contain_text("R$ 1.716,39")
+    expect(detail).to_contain_text("Produtos e dosagens no recorte")
+    expect(frame.locator("#uDrill")).not_to_be_visible()
+    detail.get_by_text("Memória semanal do custo").click()
+    expect(detail.get_by_text("2026-W50", exact=False)).to_be_visible()
+    detail.get_by_text("Fórmula atual e custo por carga").click()
+    expect(detail.locator("[data-inline-load]")).to_have_value("V108742")
+    expect(detail).to_contain_text("R$ 6,22")
+    detail.locator("[data-inline-load]").select_option("V108741")
+    expect(detail).to_contain_text("R$ 6,39")
+    button.click()
+    expect(detail).to_have_count(0)
+    frame.locator("#fPeriodMode").select_option("last12")
+    search.fill("COLAFITA")
+    frame.locator("#dRecipeTable [data-filter-recipe]").first.click()
+    expect(detail).to_contain_text("pesos nominais")
+    detail.get_by_text("Fórmula atual e custo por carga").click()
+    expect(detail).to_contain_text("R$ 89,49")
+    search.fill("")
+    expect(detail).to_have_count(0)
+
+
 def check_chemicals(frame):
     frame.wait_for_selector("#dDecision")
     expect(frame.locator("#dDecision")).to_contain_text("R$ 0,10/kg")
@@ -140,6 +174,7 @@ def main():
             if args.screenshots:
                 args.screenshots.mkdir(parents=True,exist_ok=True)
                 page.screenshot(path=args.screenshots / f"quimicos-{width}.png")
+            check_recipe_inline(frame)
             if width > 900:
                 check_chemicals(frame)
             page.locator('#sgq-operational-review').get_by_role("link",name="Costura",exact=True).click()
