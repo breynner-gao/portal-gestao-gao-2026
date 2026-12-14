@@ -1,0 +1,288 @@
+"""Monta a revisão local a partir do ZIP auditado, sem acessar serviços."""
+import argparse
+import base64
+from collections import Counter
+import csv
+from decimal import Decimal
+from hashlib import sha256
+from html import escape
+from io import StringIO
+import json
+import mimetypes
+from pathlib import Path, PurePosixPath
+import re
+import unicodedata
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+AUDIT = "auditoria-quimicos-20261211/"
+MANIFEST = "manifesto-pacote-sgq-20261213.json"
+CHECKSUM = "1fa3f3dd0feb140f8eaa92b984103f1e936b4fb8629ab988e7543d14eaddccfa"
+FRAME_POLICY = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def text(data):
+    return data.decode("utf-8-sig").replace("\r\n", "\n")
+
+
+def json_script(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def embedded_json(source, marker):
+    start = re.search(re.escape(marker) + r"\s*=?", source)
+    require(start is not None, f"Base incorporada ausente: {marker}")
+    return json.JSONDecoder().raw_decode(source[start.end():].lstrip())[0]
+
+
+def norm(value):
+    return "".join(ch for ch in unicodedata.normalize("NFD", value.lower()) if not unicodedata.combining(ch))
+
+
+def read_package(path):
+    require(sha256(path.read_bytes()).hexdigest() == CHECKSUM, "SHA-256 do ZIP divergente")
+    with ZipFile(path) as archive:
+        names = archive.namelist()
+        require(len(names) == len(set(names)) == 81, "Esperados 81 arquivos diferentes")
+        for name in names:
+            member = PurePosixPath(name)
+            require(not member.is_absolute() and ".." not in member.parts, "Caminho inválido no ZIP")
+        files = {name: archive.read(name) for name in names}
+    manifest = json.loads(files[MANIFEST])
+    covered = set()
+    for item in manifest["arquivos"]:
+        name = item["nome"]
+        content = files[name]
+        require(len(content) == item["bytes"] and sha256(content).hexdigest() == item["sha256"], f"Arquivo divergente: {name}")
+        covered.add(name)
+    require(covered == set(files) - {MANIFEST}, "Manifesto incompleto")
+    return files
+
+
+def check_data(files, chemicals, sewing):
+    def source(name):
+        return json.loads(files[f"formulas/{name}-20261213.json"])
+
+    tunnel = source("tunel-formulas-cadastradas")["receitas"]
+    tunnel_cost = source("tunel-custos-formulas")
+    extractors = source("extratoras-formulas-cadastradas")
+    loads = source("pesos-cargas-referencia")
+    for marker, data in [
+        ("const FORMULAS_TUNEL", tunnel_cost),
+        ("const FORMULAS_EXTRATORAS", extractors),
+        ("const PESOS_CARGAS", loads),
+    ]:
+        require(embedded_json(chemicals, marker) == data, f"{marker}: divergência entre HTML e fonte")
+    require(len(tunnel) == len(tunnel_cost["receitas"]) == 22, "Contagem de receitas do túnel")
+    require(all(len(row["quimicos"]) == 12 for row in tunnel), "Canais do túnel")
+    require(sum(channel[3] > 0 for row in tunnel for channel in row["quimicos"]) == 124, "Canais positivos")
+    formulas = extractors["receitas"]
+    require(len(formulas) == 101 and Counter(f["maquina"] for f in formulas) == {1:17,2:17,3:17,4:16,5:17,6:17}, "Cadastros das extratoras")
+    require(len({json_script([f[k] for k in ("numero","receita","produtos","fases")]) for f in formulas}) == 20, "Agrupamento das extratoras")
+    doses = list(csv.DictReader(StringIO(text(files["formulas/extratoras-dosagens-cadastradas-20261213.csv"]))))
+    require(sum(len(f["fases"]) for f in formulas) == len(doses) == 556, "Dosificações")
+    for formula in formulas:
+        values = [Decimal(p["custo_R_kg"]) for p in formula["fases"]]
+        require(sum(values) == sum(Decimal(p["custo_R_kg"]) for p in formula["produtos"]) == Decimal(formula["custo_R_kg"]), formula["id"])
+        for p in formula["fases"]:
+            product_cost = Decimal(str(p["dose_ml_kg"])) * Decimal(p["preco_R_L"]) / 1000
+            require(product_cost == Decimal(p["custo_R_kg"]), formula["id"])
+            test_prices = {"ULTRAWASH": "28.65", "GREENWAHS": "14.97", "SENSE": "12.50"}
+            if p["produto"] in test_prices:
+                require(Decimal(p["preco_R_L"]) == Decimal(test_prices[p["produto"]]), p["produto"])
+
+    for key, count in (("tunel", 37750), ("extratoras", 9659)):
+        require(len(loads[key]) == len({row[0] for row in loads[key]}) == count, f"Cargas únicas: {key}")
+    require(sum(row[-1] == 0 for row in loads["tunel"]) == 43, "Pesos zero")
+    keys = {(f["maquina"], f["numero"], norm(f["receita"])) for f in formulas}
+    require(all((r[3], r[4], norm(r[5])) in keys and r[-1] in (140, 180) for r in loads["extratoras"]), "Identidade ou peso nominal")
+    tunnel_rates = {r["numero"]: Decimal(r["custo_R_kg"]) for r in tunnel_cost["receitas"]}
+    extractor_rates = {(r["maquina"], r["numero"], norm(r["receita"])): Decimal(r["custo_R_kg"]) for r in formulas}
+    for load_id, expected in ((108742, "6.2216309"), (108750, "12.593945")):
+        row = next(r for r in loads["tunel"] if r[0] == load_id)
+        require(tunnel_rates[row[3]] * Decimal(str(row[-1])) == Decimal(expected), f"Carga Vision {load_id}")
+    for load_id, expected in ((462, "10.170828"), (215, "89.489792")):
+        row = next(r for r in loads["extratoras"] if r[0] == load_id)
+        require(extractor_rates[row[3],row[4],norm(row[5])] * Decimal(str(row[-1])) == Decimal(expected), f"Linha LavNet {load_id}")
+
+    allocation = json.loads(files[AUDIT + "tunel_estimativa_por_receita.json"], parse_float=Decimal)
+    allocated = Counter()
+    for recipe in allocation["receitas_semanais"]:
+        allocated[recipe["semana_inicio"]] += recipe["custo_estimado_rateado"] * 100
+    require(len(allocated) == 23, "Cobertura do rateio")
+    for week in allocation["conciliacao_semanal"]:
+        cents = week["custo_referencia_centavos"]
+        require(allocated[week["semana_inicio"]] == week["custo_rateado_centavos"] == cents, "Conciliação do rateio")
+    lc_leve = next(r for r in allocation["receitas_semanais"]
+                   if r["semana_inicio"] == "2026-12-07" and r["receita_codigo"] == "3")
+    require((lc_leve["ciclos"], lc_leve["kg_registrado"], lc_leve["custo_estimado_rateado"]) ==
+            (272, Decimal("17049.6"), Decimal("1716.39")), "Rateio de LC LEVE")
+    investigation = json.loads(files[AUDIT + "investigacao_divergencias_peso.json"], parse_float=Decimal)
+    divergent = next(d for d in investigation["dias"] if d["data"] == "2026-12-10")
+    require(divergent["total_informado_kg"] - divergent["triagem_kg"] == divergent["diferenca_kg"] ==
+            Decimal("-973.18"), "Diferença lavagem × triagem")
+
+    evidence = json.loads(files["auditoria-costura-evidencias-20261211.json"])
+    snapshot = embedded_json(sewing, "const DATA")
+    require(len(snapshot["ordens"]) == 14 and len(snapshot["lotes"]) == 4, "Ordens e lotes de Costura")
+    expected = dict(pedidas=4084, nao_distribuidas=2426, em_corte=0, em_costura=500, aceitas=1158, saldo_entrega=2926)
+    require(snapshot["totais"] == evidence["totais"] == expected, "Saldos de Costura")
+    for order, checked in zip(snapshot["ordens"], evidence["ordens"]):
+        require(all(order[key] == checked[key] for key in checked), f'Saldo da OS {order["os"]}')
+    delivered = Counter()
+    for lot in snapshot["lotes"]:
+        if lot["data_entrega"]:
+            delivered[lot["data_entrega"]] += lot["aceitas"]
+    require(delivered == {"2026-12-08":428,"2026-12-09":730}, "Entregas por dia")
+    require(sum(lot["cortadas"] for lot in snapshot["lotes"]) == 1658, "Peças cortadas")
+    return tunnel
+
+
+def replace_once(source, before, after):
+    require(source.count(before) == 1, f"Trecho esperado na interface: {before[:70]}")
+    return source.replace(before, after, 1)
+
+
+def offline_frame(source, files):
+    """Mantém evidências locais para download e impede navegação para produção."""
+    def link(match):
+        href = match[2]
+        if href.startswith("#"):
+            return match[0]
+        asset = AUDIT + href
+        if asset in files and not href.endswith(".html"):
+            mime = mimetypes.guess_type(href)[0] or "application/octet-stream"
+            data = base64.b64encode(files[asset]).decode()
+            return f'href="data:{mime};base64,{data}" download="{escape(href, quote=True)}"'
+        if asset in files and href != "auditoria-e-proposta.html#dRecipes":
+            data = base64.b64encode(files[asset]).decode()
+            return f'href="data:text/html;base64,{data}" download="{escape(href, quote=True)}"'
+        return 'aria-disabled="true" title="Origem externa · consulta fora desta prévia"'
+
+    # Never rewrite a link literal inside a script or JSON block.
+    fragments = re.split(r"(<script\b[^>]*>.*?</script>)", source, flags=re.IGNORECASE | re.DOTALL)
+    for index in range(0, len(fragments), 2):
+        fragments[index] = re.sub(r"""href=(["'])([^"']+)\1""", link, fragments[index])
+    source = "".join(fragments)
+    navigation = """<script>document.addEventListener('click',event=>{
+      const link=event.target.closest('a[href]');
+      const href=link?.getAttribute('href');
+      if(href&&!href.startsWith('#')&&!(href.startsWith('data:')&&link.hasAttribute('download'))){
+        event.preventDefault();
+      }
+    });</script>"""
+    source = source.replace("</body>", navigation + "</body>", 1)
+    meta = f'<meta http-equiv="Content-Security-Policy" content="{FRAME_POLICY}">'
+    if "<head>" in source:
+        return source.replace("<head>", "<head>" + meta, 1)
+    return source.replace('<html lang="pt-BR">', '<html lang="pt-BR">' + meta, 1)
+
+
+def adapt_chemicals(source, tunnel):
+    # The cost source lists only priced channels. Recover unassigned channels for the zero-dose view.
+    marker = re.search(r"const FORMULAS_TUNEL\s*=\s*", source)
+    cost_data, end = json.JSONDecoder().raw_decode(source[marker.end():])
+    originals = {r["numero"]: r for r in tunnel}
+    for recipe in cost_data["receitas"]:
+        existing = {p["canal"] for p in recipe["produtos"]}
+        for channel, name, _, dose, _, _ in originals[recipe["numero"]]["quimicos"]:
+            if channel in existing:
+                continue
+            require(dose == 0, "Canal com dosagem positiva sem custo")
+            recipe["produtos"].append(dict(canal=channel, produto_cadastrado=name or "Canal sem produto",
+                                           produto_preco=None, dose_ml_kg=0, preco_R_L=None, custo_R_kg="0"))
+    source = source[:marker.end()] + json_script(cost_data) + source[marker.end()+end:]
+    source = replace_once(source, "const autoCost=(rate,load)=>rate==null?", "const autoCost=(rate,load)=>!load?'Sem carga no período':rate==null?")
+    source = replace_once(
+        source,
+        "b.date.localeCompare(a.date)||b.id.localeCompare(a.id)",
+        "b.date.localeCompare(a.date)||Number(b.id.slice(1))-Number(a.id.slice(1))"
+    )
+    source = replace_once(source, "price:Number(p.preco_R_L),cost:Number(p.custo_R_kg)",
+                          "price:p.preco_R_L==null?null:Number(p.preco_R_L),cost:Number(p.custo_R_kg)")
+    invalid_loads = (ROOT / "dev/chemical-unmatched-loads.js").read_text()
+    return replace_once(source, "renderFormulaCompare();renderRecipeHub();\n\n})();",
+                        "renderFormulaCompare();renderRecipeHub();\n" + invalid_loads + "\n})();")
+
+
+def adapt_sewing(source):
+    source = replace_once(
+        source,
+        "r.em_costura?'Em costura':r.aceitas?",
+        "r.em_costura?(r.previsao?'Em costura':'Em costura · sem previsão'):r.aceitas?"
+    )
+    source = replace_once(
+        source,
+        "<p><b>Preço previsto/apurado/pago:</b> não conciliados nesta coleta</p>",
+        """<p><b>Custo previsto:</b> Não apurado</p>
+<p><b>Custo apurado:</b> Não apurado</p>
+<p><b>Custo pago:</b> Não apurado</p>
+<p><b>Reserva física:</b> não conciliada · <b>Expedição:</b> não conciliada</p>
+<p><b>Corte do lote (todas as OS):</b> ${r.lote?(DATA.lotes.find(l=>l.lote===r.lote)?.cortadas ?? 'Não apurado'):'Não apurado'}
+ · <b>Recebidas e aceitas nesta OS:</b> ${fmt(r.aceitas)} pç</p>"""
+    )
+    return source
+
+
+def make_frames(files):
+    chemicals = text(files[AUDIT + "auditoria-e-proposta.html"])
+    sewing = text(files[AUDIT + "costura-proposta.html"])
+    tunnel = check_data(files, chemicals, sewing)
+    return dict(chemicals=offline_frame(adapt_chemicals(chemicals, tunnel), files),
+                sewing=offline_frame(adapt_sewing(sewing), files))
+
+
+def make_preview(files, *, local_routes=False):
+    frames = make_frames(files)
+    core = (ROOT / "portal-sgq-core.js").read_text()
+    integration = (ROOT / "sgq-operational-review-v1.js").read_text()
+    stylesheet = (ROOT / "sgq-operational-review-v1.css").read_text()
+    initial_route = (
+        "if (location.pathname === '/' && !location.hash) history.replaceState(null, '', '#quimicos');"
+        if local_routes else
+        "if (location.hash !== '#qualidade-costura') history.replaceState(null, '', '#quimicos');"
+    )
+    # The real router and the same integration module run offline without loading data clients.
+    return f"""<!doctype html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{FRAME_POLICY}; frame-src 'self' about:">
+<title>Portal SGQ · Químicos e Costura em desenvolvimento</title>
+<style>
+*{{box-sizing:border-box}}body{{margin:0;font-family:system-ui,sans-serif}}
+.gao-sidebar,.gao-header,.gao-main > :not(#sgq-operational-review){{display:none!important}}
+.gao-main{{max-width:none!important;padding:10px!important}}
+{stylesheet}
+#sgq-operational-review{{margin:0}}
+</style></head><body>
+<div id="root"></div>
+<script type="application/json" id="sgq-operational-review-data">{json_script(frames)}</script>
+<script>
+{initial_route}
+{core}
+</script>
+<script>{integration}</script>
+</body></html>"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("zip", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    html = make_preview(read_package(args.zip))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(html, encoding="utf-8")
+    print("ZIP, manifesto, fórmulas, cargas, custos e saldos conferidos.")
+    print(args.output)
+
+
+if __name__ == "__main__":
+    main()

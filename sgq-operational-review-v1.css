@@ -1,0 +1,16 @@
+#sgq-operational-review { margin: 10px; color: #103d67; }
+#sgq-operational-review h2, #sgq-operational-review p { margin: 3px 0; }
+#sgq-operational-review nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+#sgq-operational-review a, #sgq-operational-review button {
+  font: inherit; color: #103d67; background: white; border: 1px solid #94b8d7;
+  border-radius: 7px; padding: 5px 10px; text-decoration: none; cursor: pointer;
+}
+#sgq-operational-review [aria-current] { color: white; background: #154a78; }
+#sgq-operational-review iframe {
+  display: block; width: 100%; height: calc(100dvh - 120px); min-height: 360px;
+  border: 1px solid #b7cadb; border-radius: 8px;
+}
+#sgq-operational-review iframe:fullscreen { width: 100%; height: 100%; border: 0; }
+
+#sgq-operational-review [hidden] { display: none !important; }
+#sgq-operational-review summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
