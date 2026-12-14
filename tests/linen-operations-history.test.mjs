@@ -42,7 +42,7 @@ test('Excel mantém a seleção em ordem, quantidades numéricas e a aba de filt
 
 test('Produção abre o módulo nativo com a tela de produtividade', async () => {
   const core=await readFile(new URL('../portal-sgq-core.js',import.meta.url),'utf8');
-  const submenu=core.slice(core.indexOf('const qualitySubnav='),core.indexOf(';const R='));
+  const submenu=core.slice(core.indexOf('const productionSubnav='),core.indexOf(';const R='));
   const html=runInNewContext(submenu+';qualitySubnav()', {location:{hash:'',pathname:'/producao/gestao-enxoval'}});
   assert.match(html,/<a href="\/producao\/gestao-enxoval"[^>]*aria-current="page">Gestão de Enxoval<\/a>/);
   assert.match(core,/id="gao-linen-management"/);

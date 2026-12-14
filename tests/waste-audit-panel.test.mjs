@@ -93,3 +93,31 @@ test('exibe custo por kg triado em centavos do real, com meta e casas decimais l
   assert.equal(formatWasteCostCents(0),'0 centavos/kg');
   assert.equal(formatWasteCostBRL(2.18),'R$ 2,1800/kg');
 });
+
+test('linha mensal preserva competência, prioriza baixas e separa outubro documental de dezembro parcial', async () => {
+  const {monthlyWasteTriageCost}=await import('../waste-audit-panel-v1.mjs');
+  const rows=[
+    {d:'2026-01-05',crm_triage:[null,47180478]},
+    {d:'2026-10-15',crm_triage:[null,45802834]},
+    {d:'2026-12-10',crm_triage:[null,15878834]},
+    {d:'2026-12-11',crm_triage:[null,610220]}
+  ];
+  const mtrs=[
+    {date:'2026-12-10',carrier:'INDCOM',cents:168514},
+    {date:'2026-12-10',carrier:'BIOREVERSE',cents:46223},
+    {date:'2026-12-11',carrier:'INDCOM',cents:99999}
+  ];
+  const payments={indcom:[['2026-02-18',572281]]};
+  const titles=[['2026-11-17',101269]];
+  const january=monthlyWasteTriageCost('2026-01',rows,mtrs,payments,titles,'2026-12-11');
+  assert.equal(january.perKg,572281/47180478);
+  assert.deepEqual(january.missing,['Bioreverse']);
+  const october=monthlyWasteTriageCost('2026-10',rows,mtrs,payments,titles);
+  assert.equal(october.total,592234);
+  assert.equal(october.perKg,592234/45802834);
+  assert.equal(october.sources[0].evidence,'indcomInvoice');
+  const december=monthlyWasteTriageCost('2026-12',rows,mtrs,payments,titles,'2026-12-11');
+  assert.equal(december.total,214737);
+  assert.equal(december.perKg,214737/15878834);
+  assert.equal(december.dayLimit,'2026-12-11');
+});

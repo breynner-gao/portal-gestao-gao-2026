@@ -1,5 +1,5 @@
 import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
-import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=18';
+import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=19';
 import { embedWasteReportPdfs, renderWasteManagementReport, wasteReportDateRange, wasteReportSpending } from './waste-management-report-v1.mjs?v=3';
 
 const references = {
@@ -98,6 +98,31 @@ export function estimatedCostPerTriagedKg(rows,mtrs){
   const missingDays=new Set(mtrs.filter(item=>!daysWithTriage.has(item.date)).map(item=>item.date)).size;
   return {triaged,total,unrated,missingDays,
     perKg:total!=null&&triaged>0&&!unrated&&!missingDays?total/triaged:null};
+}
+
+// October's INDCOM NFS-e shows the net amount due. Keep it distinct from a paid title.
+const octoberIndcomInvoice = {cents:490965,label:'NFS-e 215918 · valor líquido a pagar',evidence:'indcomInvoice'};
+
+export function monthlyWasteTriageCost(month,rows,mtrs,payments,titles=[],partialDay=null){
+  const dayLimit=partialDay?.startsWith(month)?partialDay:null;
+  const scopedRows=rows.filter(row=>row.d.startsWith(month)&&(!dayLimit||row.d<dayLimit));
+  const scopedMtrs=mtrs.filter(item=>item.date.startsWith(month)&&(!dayLimit||item.date<dayLimit));
+  const sources=costCompanies.flatMap(({key,label,evidence})=>{
+    const paid=(payments?.[key]??[]).filter(([due])=>competenceFor(due)===month);
+    if(paid.length&&!dayLimit) return [{company:label,cents:sumRecorded(paid.map(([,cents])=>cents)),label:'Baixas confirmadas',evidence}];
+    if(month==='2026-10'&&key==='indcom') return [{company:label,...octoberIndcomInvoice}];
+    const billed=(key==='bioreverse'?titles:[]).filter(([due])=>competenceFor(due)===month);
+    if(month==='2026-10'&&key==='bioreverse'&&billed.length)
+      return [{company:label,cents:sumRecorded(billed.map(([,cents])=>cents)),label:'Título da competência · baixa não confirmada',evidence}];
+    const collection=scopedMtrs.filter(item=>item.carrier.toLowerCase()===key);
+    if(!collection.length)return [];
+    const cost=estimatedCostPerTriagedKg(scopedRows,collection);
+    return [{company:label,cents:cost.perKg==null?null:cost.total,label:cost.perKg==null?'MTRs com base incompleta':'Estimativa pelos MTRs',estimated:true}];
+  });
+  const triaged=sumRecorded(scopedRows.map(row=>row.crm_triage?.[1]));
+  const total=sumRecorded(sources.map(source=>source.cents));
+  const missing=costCompanies.filter(({label})=>!sources.some(source=>source.company===label&&source.cents!=null)).map(({label})=>label);
+  return {triaged,total,sources,missing,dayLimit,perKg:total!=null&&triaged>0?total/triaged:null};
 }
 
 export function weeklyMtrCosts(rows, live, weekFor) {
@@ -400,7 +425,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   const visibleMetrics=[0,4,5,6,7,8,10,11];
   const options=(node,items)=>node.replaceChildren(...items.map(([val,label])=>new Option(label,val)));
   options(el('month'),[['all','Todos os meses'],...months.map(m=>[m,monthName(m)+(m<'2026-08'?' · histórico':'')])]);
-  let mode='weekly';
+  let mode='monthly';
   let selectedDay=null;
   function group(rows,key){
     const groups=new Map();
@@ -1071,6 +1096,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     return date=>date===day;
   }
   function chartTriageCost(level,selection){
+    if(level==='month') return monthlyWasteTriageCost(selection[0],annual?documented:data,live,payments,billingTitles,crmTriage?.latest_sorted_day_partial?crmTriage.latest_sorted_day:null);
     const inPeriod=chartPeriodFilter(level,selection);
     const items=live.filter(item=>inPeriod(item.date));
     const rows=data.filter(row=>inPeriod(row.d));
@@ -1078,9 +1104,9 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   }
   function appendChartTriageCost(target,series,items){
     const heading=document.createElement('h4');
-    heading.textContent='Custo estimado por kg de roupa triada';
+    heading.textContent='Custo por kg de roupa triada';
     const note=document.createElement('p');
-    if(series.perKg!=null) note.textContent=paidText(series.total)+' de MTRs ÷ '+asKg(series.triaged)+
+    if(series.perKg!=null) note.textContent=paidText(series.total)+(series.sources?'':' de MTRs')+' ÷ '+asKg(series.triaged)+
       ' de roupa triada (GAO · CRM) = '+formatWasteCostCents(series.perKg)+'. '+
       wasteCostTargetStatus(series.perKg)+' de '+formatWasteCostCents(WASTE_COST_TARGET)+'.';
     else {
@@ -1091,6 +1117,18 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
         'Custo por kg indisponível. Confira se há MTR e peso triado no período.';
     }
     target.append(heading,note);
+    if(series.sources){
+      auditTable(target,'Origem do valor na competência',['Coletora','Valor','Fonte'],
+        series.sources.map(item=>[item.company,paidText(item.cents),item.evidence?evidence(item.evidence,item.label):item.label]));
+      if(series.missing.length||series.dayLimit){
+        const coverage=document.createElement('p');
+        coverage.textContent=[
+          series.missing.length?'Valor parcial · sem custo apurado de '+series.missing.join(' e ')+'.':'',
+          series.dayLimit?'Recorte de dias completos anterior a '+date(series.dayLimit)+'.':''
+        ].filter(Boolean).join(' ');
+        target.append(coverage);
+      }
+    }
     const wasteCost=collectionWasteCost(items);
     if(wasteCost.perKg!=null){
       const alternate=document.createElement('p');
@@ -1418,5 +1456,5 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
   }
   el('monthly').onclick=()=>navigatePeriod(el('month').value,'all');
   el('weekly').onclick=()=>setMode('weekly');
-  renderAnnual();renderBioFinance();refreshWeeks();render();
+  renderAnnual();renderBioFinance();refreshWeeks();setMode('monthly');
 }

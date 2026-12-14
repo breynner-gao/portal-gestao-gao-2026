@@ -117,7 +117,7 @@ function drawTriageCost(ctx,points,x,left,right,top,bottom,target){
   ctx.fillStyle=costColor;
   ctx.font='600 11px system-ui';
   ctx.textAlign='left';
-  ctx.fillText('Custo estimado por kg triado · centavos/kg',left+10,top+17);
+  ctx.fillText('Custo por kg triado · centavos/kg',left+10,top+17);
   ctx.strokeStyle='#394558';
   ctx.lineWidth=1;
   ctx.beginPath();
@@ -156,7 +156,8 @@ function drawTriageCost(ctx,points,x,left,right,top,bottom,target){
     ctx.arc(center,row,4,0,2*Math.PI);
     ctx.fillStyle=costColor;
     ctx.fill();
-    const caption=formatWasteCostCents(cost);
+    const incomplete=points[index].triageCost.missing?.length||points[index].triageCost.dayLimit;
+    const caption=formatWasteCostCents(cost)+(incomplete?' *':'');
     const width=ctx.measureText(caption).width+12;
     ctx.fillStyle='#222b3a';
     ctx.fillRect(center-width/2,row-23,width,17);
@@ -305,7 +306,8 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
       for(const point of points){
         const summary=triageOnly?point.label+' · Triagem GAO: '+formatDetail(point.triaged,point.totalSorted):point.label+' · '+companies.map((name,i)=>name+': '+formatDetail(point.weights[i],point.totalSorted)).join(' · ')+' · Total das coletoras: '+formatDetail(totalCollected(point.weights),point.totalSorted)+(point.weights.filter(value=>value!==null).length===1?' (uma coletora com dados)':'')+' · Lixo triado: '+formatDetail(point.triaged,point.totalSorted)+(point.partial?' · período parcial':'');
         const triageCost=point.triageCost.perKg;
-        const caption=summary+' · Custo estimado por kg triado: '+formatWasteCostCents(triageCost);
+        const caption=summary+' · Custo por kg triado: '+formatWasteCostCents(triageCost)+
+          (point.triageCost.missing?.length||point.triageCost.dayLimit?' · parcial':'');
         const action=button('',()=>inspect(point,level,source,point.selection));
         action.setAttribute('aria-haspopup','dialog');
         action.setAttribute('aria-label','Conferir '+caption);action.title=caption;

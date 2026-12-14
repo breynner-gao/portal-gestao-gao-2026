@@ -353,6 +353,7 @@ async function loadSharedSnapshot(context) {
 
 async function syncSharedSnapshot({automatic = false} = {}) {
   const revision = rfidRevision;
+  const snapshot = state;
   if (!state.baseRows.length || state.cloudBusy) return;
   if (!automatic && !window.confirm('Compartilhar a base RFID atualmente carregada com os usuários autorizados da GAO neste portal? A cópia será gravada no Supabase para aparecer também no tablet.')) return;
   state = { ...state, cloudBusy: true, cloudStatus: 'Sincronizando base RFID com o portal…' };
@@ -370,12 +371,12 @@ async function syncSharedSnapshot({automatic = false} = {}) {
       },
       body: JSON.stringify({
         organization_id: context.organizationId,
-        rows: state.baseRows,
-        file_name: state.fileName || '',
-        source_sheet: state.sourceSheet || '',
-        source_rule: state.sourceRule || '',
-        as_of: state.asOf || null,
-        informed_at: state.informedAt || null,
+        rows: snapshot.baseRows,
+        file_name: snapshot.fileName || '',
+        source_sheet: snapshot.sourceSheet || '',
+        source_rule: snapshot.sourceRule || '',
+        as_of: snapshot.asOf || null,
+        informed_at: snapshot.informedAt || null,
         updated_at: new Date().toISOString(),
         updated_by: context.userId
       })
@@ -392,6 +393,10 @@ async function syncSharedSnapshot({automatic = false} = {}) {
     saveCurrent();
     render();
   } catch (error) {
+    if (revision !== rfidRevision) {
+      state = {...state, cloudBusy:false};
+      return syncSharedSnapshot({automatic:true});
+    }
     state = { ...state, cloudBusy: false, cloudStatus: 'A nova planilha ainda NÃO foi salva no portal: '+(error.message || String(error)) };
     render();
   }
