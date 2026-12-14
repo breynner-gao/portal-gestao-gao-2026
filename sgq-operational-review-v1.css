@@ -14,3 +14,24 @@
 
 #sgq-operational-review [hidden] { display: none !important; }
 #sgq-operational-review summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+
+/* A rota da auditoria ocupa o espaço do módulo, com rolagem apenas no painel. */
+.gao-shell .gao-body:has(#gao-operational-review-route) {
+  display: flex !important;
+  flex-direction: column;
+  height: 100dvh;
+}
+.gao-shell .gao-body:has(#gao-operational-review-route) > .gao-header {
+  flex: 0 0 auto;
+}
+.gao-shell .gao-main:has(#gao-operational-review-route) {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  padding: 0 !important;
+  overflow: hidden;
+}
+#gao-operational-review-route { height: 100%; color: var(--gao-text, #eef4fd); }
+#gao-operational-review-route p, #gao-operational-review-route button { margin: 16px; }
+#gao-operational-review-route iframe { display: block; width: 100%; height: 100%; border: 0; }

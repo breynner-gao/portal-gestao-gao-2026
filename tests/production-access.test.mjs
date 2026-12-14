@@ -36,3 +36,18 @@ test('permissão da facção abre somente seu portal e bloqueia as telas gerais 
   assert.equal(allowed('/enxoval-tecidos', ['textiles.inventory.view']), true);
   assert.equal(allowed('/enxoval-tecidos', [], true), true);
 });
+
+test('painéis auditados de Produção mantêm permissões distintas e escopo completo', () => {
+  const helpers = admin.slice(admin.indexOf('function permittedModule('), admin.indexOf('function enforceNavigation('));
+  const allowed = (route, permission, all_units = true) => runInNewContext(
+    helpers + 'permittedModule(linkModule({getAttribute:()=>route}))',
+    {context: {admin: false, membership: {all_units}, permissions: new Set([permission])}, route}
+  );
+  assert.equal(allowed('/#producao', 'chemicals.dashboard.view'), true);
+  assert.equal(allowed('/producao/quimicos', 'chemicals.dashboard.view'), true);
+  assert.equal(allowed('/producao/costura', 'production.sewing.view'), true);
+  assert.equal(allowed('/producao/quimicos', 'chemicals.dashboard.view', false), false);
+  assert.equal(allowed('/producao/costura', 'chemicals.dashboard.view'), false);
+  assert.equal(allowed('/producao/costura', 'production.sewing.execute'), false);
+  assert.equal(allowed('/#qualidade-costura', 'production.sewing.execute', false), true);
+});

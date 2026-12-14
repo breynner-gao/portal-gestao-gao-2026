@@ -12,102 +12,90 @@
       cache: 'no-store',
       signal: AbortSignal.timeout(20000)
     });
-    if (!response.ok) throw Object.assign(new Error('Falha ao abrir a revisão.'), { status: response.status });
+    if (!response.ok) throw Object.assign(new Error('Falha ao abrir o painel.'), { status: response.status });
     return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).text();
   };
 
   const token = () => window.GAO_AUTH_SESSION?.access_token;
-
   const modules = {
-    chemicals: { title: 'Químicos', route: '#quimicos', target: '#chemical-week-dashboard' },
-    sewing: { title: 'Costura', route: '#qualidade-costura', target: '.gao-main' }
+    chemicals: { title: 'Químicos', route: '/producao/quimicos', hash: '#quimicos' },
+    sewing: { title: 'Costura', route: '/producao/costura', hash: '#qualidade-costura' }
   };
-  const render = () => {
+
+  function makeFrame(module, html) {
+    const frame = document.createElement('iframe');
+    frame.title = 'Painel auditado de ' + module.title;
+    frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
+    frame.referrerPolicy = 'no-referrer';
+    frame.srcdoc = html;
+    return frame;
+  }
+
+  async function openPanel(host, selected) {
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    status.textContent = 'Carregando ' + modules[selected].title + '…';
+    host.replaceChildren(status);
+    try {
+      let html;
+      try {
+        html = await loadSnapshot(selected, token());
+      } catch (error) {
+        if (error.status !== 401 || !window.GAO_REFRESH_SESSION) throw error;
+        await window.GAO_REFRESH_SESSION();
+        if (!token()) throw error;
+        html = await loadSnapshot(selected, token());
+      }
+      if (!host.isConnected || !token()) return;
+      host.replaceChildren(makeFrame(modules[selected], html));
+    } catch (error) {
+      if (!host.isConnected) return;
+      const denied = error.status === 401 || error.status === 403;
+      status.textContent = denied ? 'Este painel exige uma sessão e um perfil com acesso.' : 'Não foi possível carregar o painel.';
+      if (!denied) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.textContent = 'Tentar novamente';
+        retry.onclick = () => void openPanel(host, selected);
+        host.append(retry);
+      }
+    }
+  }
+
+  function renderPreview() {
+    const host = document.querySelector('#gao-operational-review-route');
     const path = location.pathname.replace(/\/$/, '');
-    const hash = location.hash;
-    const plainChemical = path === '/quimicos' && !hash && !new URLSearchParams(location.search).has('tela');
-    const selected = hash === modules.sewing.route ? 'sewing' : hash === modules.chemicals.route || plainChemical ? 'chemicals' : null;
-    const current = document.getElementById('sgq-operational-review');
-    if (current && current.dataset.module === selected) return;
+    const selected = host?.dataset.module ?? (location.hash === '#qualidade-costura' ? 'sewing'
+      : location.hash === '#quimicos' || path === '/quimicos' ? 'chemicals' : null);
+    const current = document.querySelector('#sgq-operational-review');
+    if (current?.dataset.module === selected) return;
     current?.remove();
-    if (!selected || (!pages && !token())) return;
-    const definition = modules[selected];
-    const target = document.querySelector(definition.target);
+    if (!selected) return;
+    const target = host ?? document.querySelector(selected === 'chemicals' ? '#chemical-week-dashboard' : '.gao-main');
     if (!target) return;
 
     const panel = document.createElement('section');
     panel.id = 'sgq-operational-review';
     panel.dataset.module = selected;
-    panel.setAttribute('aria-label', (pages ? 'Prévia de ' : 'Painel auditado de ') + definition.title);
-    const title = document.createElement('h2');
-    title.textContent = (pages ? 'Prévia de ' : 'Painel auditado de ') + definition.title;
-    const notice = document.createElement('p');
-    notice.textContent = (pages ? 'Desenvolvimento · ' : 'Base auditada de 13/12/2026 · ') + 'somente leitura';
     const links = document.createElement('nav');
     links.setAttribute('aria-label', 'Módulos em revisão');
     for (const module of Object.values(modules)) {
       const link = document.createElement('a');
-      link.href = location.protocol === 'file:' ? module.route : module === modules.chemicals ? '/quimicos' : '/#qualidade-costura';
+      link.href = location.protocol === 'file:' ? module.hash : module.route;
       link.textContent = module.title;
-      if (module === definition) link.setAttribute('aria-current', 'page');
+      if (module === modules[selected]) link.setAttribute('aria-current', 'page');
       links.append(link);
     }
-    const frame = document.createElement('iframe');
-    frame.title = 'Painel auditado de ' + definition.title;
-    frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
-    frame.allowFullscreen = true;
-    frame.referrerPolicy = 'no-referrer';
-    if (pages) frame.srcdoc = pages[selected];
-    const fullScreen = document.createElement('button');
-    fullScreen.type = 'button';
-    fullScreen.textContent = 'Abrir em tela inteira';
-    fullScreen.addEventListener('click', () => {
-      if (frame.requestFullscreen) void frame.requestFullscreen().catch(() => frame.focus());
-      else frame.focus();
-    });
-    links.append(fullScreen);
-    if (!pages) {
-      const disclosure = document.createElement('details');
-      const summary = document.createElement('summary');
-      summary.textContent = 'Abrir painel auditado';
-      const status = document.createElement('p');
-      status.setAttribute('role', 'status');
-      frame.hidden = fullScreen.hidden = true;
-      disclosure.append(summary, status, frame);
-      let loaded = false;
-      let loading = false;
-      disclosure.addEventListener('toggle', async () => {
-        if (!disclosure.open || loaded || loading) return;
-        loading = true;
-        status.textContent = 'Carregando painel auditado…';
-        try {
-          let html;
-          try {
-            html = await loadSnapshot(selected, token());
-          } catch (error) {
-            if (error.status !== 401 || !window.GAO_REFRESH_SESSION) throw error;
-            await window.GAO_REFRESH_SESSION();
-            if (!token()) throw error;
-            html = await loadSnapshot(selected, token());
-          }
-          if (!panel.isConnected || !token()) return;
-          frame.srcdoc = html;
-          frame.hidden = fullScreen.hidden = false;
-          loaded = true;
-          status.textContent = '';
-        } catch (error) {
-          status.textContent = error.status === 401 || error.status === 403
-            ? 'Seu perfil ou sessão não tem acesso a esta revisão.'
-            : 'A revisão está indisponível. Feche e reabra o painel para tentar novamente.';
-        } finally {
-          loading = false;
-        }
-      });
-      panel.append(title, notice, links, disclosure);
-    } else {
-      panel.append(title, notice, links, frame);
-    }
+    panel.append(links, makeFrame(modules[selected], pages[selected]));
     target.before(panel);
+  }
+
+  const render = () => {
+    if (pages) return renderPreview();
+    const host = document.getElementById('gao-operational-review-route');
+    if (!host || host.dataset.requested || !token()) return;
+    host.dataset.requested = 'true';
+    void openPanel(host, host.dataset.module);
   };
   addEventListener('hashchange', render);
   new MutationObserver(render).observe(document.getElementById('root'), { childList: true });

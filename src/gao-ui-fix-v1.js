@@ -82,7 +82,11 @@
     document.body.classList.remove('gao-menu-collapsed');
     if(!menuStateRestored){
       menuStateRestored=true;
-      try{if(localStorage.getItem('gao-mobile-menu-state')==='closed')document.body.classList.add('gao-mobile-menu-closed')}catch{}
+      if(window.matchMedia('(max-width: 900px)').matches && document.getElementById('gao-operational-review-route')){
+        document.body.classList.add('gao-mobile-menu-closed');
+      }else{
+        try{if(localStorage.getItem('gao-mobile-menu-state')==='closed')document.body.classList.add('gao-mobile-menu-closed')}catch{}
+      }
     }
     const mobile=()=>window.matchMedia('(max-width: 900px)').matches;
     const setOpen=(open,persist=true)=>{document.body.classList.toggle('gao-mobile-menu-closed',!open);toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Fechar menu':'Abrir menu');toggle.title=open?'Fechar menu':'Abrir menu';const label=open?'×':'☰';if(toggle.textContent!==label)toggle.textContent=label;if(persist)try{localStorage.setItem('gao-mobile-menu-state',open?'open':'closed')}catch{}};

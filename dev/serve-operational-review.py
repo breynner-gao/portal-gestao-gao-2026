@@ -24,7 +24,7 @@ def main():
 
         def serve(self, *, include_body):
             path = urlsplit(self.path).path
-            if path not in ("/", "/quimicos"):
+            if path not in ("/", "/quimicos", "/producao/quimicos", "/producao/costura"):
                 self.send_error(404)
                 return
             self.send_response(200)
@@ -38,7 +38,7 @@ def main():
 
     with ThreadingHTTPServer(("127.0.0.1", args.port), ReviewRequest) as server:
         base = f"http://127.0.0.1:{server.server_port}"
-        print(f"Químicos · {base}/quimicos\nCostura · {base}/#qualidade-costura", flush=True)
+        print(f"Químicos · {base}/producao/quimicos\nCostura · {base}/producao/costura", flush=True)
         server.serve_forever()
 
 

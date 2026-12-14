@@ -151,11 +151,11 @@ def main():
                 page.screenshot(path=args.screenshots / f"costura-{width}.png")
             check_sewing(frame)
             if local_origin:
-                assert page.url.endswith("/#qualidade-costura")
+                assert page.url.endswith("/producao/costura")
                 page.reload()
                 expect(page.locator('iframe[title="Painel auditado de Costura"]')).to_be_visible()
                 page.locator('#sgq-operational-review').get_by_role("link", name="Químicos", exact=True).click()
-                assert page.url.endswith("/quimicos")
+                assert page.url.endswith("/producao/quimicos")
                 expect(page.locator('iframe[title="Painel auditado de Químicos"]')).to_be_visible()
                 page.go_back()
                 expect(page.locator('iframe[title="Painel auditado de Costura"]')).to_be_visible()
