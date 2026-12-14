@@ -33,9 +33,9 @@ function inlineRecipeProducts(entry) {
   return [...products.values()].sort((a, b) => Number(a.channel) - Number(b.channel));
 }
 
-function inlineRecipeFormula(entry, panel) {
+function inlineRecipeFormula(entry, panel, selectedFormula) {
   const name = cfNorm(entry.name);
-  const formulas = entry.source === 't'
+  const formulas = selectedFormula ? [selectedFormula] : entry.source === 't'
     ? FORMULAS_TUNEL.receitas.filter(recipe => cfNorm(recipe.numero + ' · ' + recipe.receita) === name)
     : FORMULAS_EXTRATORAS.receitas.filter(recipe =>
       cfNorm(recipe.numero + ' - ' + recipe.receita) === name);
@@ -44,7 +44,9 @@ function inlineRecipeFormula(entry, panel) {
   const choices = panel.querySelector('[data-inline-formula]');
   const charges = panel.querySelector('[data-inline-load]');
   const costing = panel.querySelector('[data-inline-costing]');
-  choices.closest('details').hidden = false;
+  const formulaDetails = choices.closest('details');
+  if (formulaDetails) formulaDetails.hidden = false;
+  choices.closest('label').hidden = formulas.length === 1;
   choices.innerHTML = formulas.map((recipe, index) => '<option value="' + index +
     '">' + esc(recipe.nome_maquina ?? 'Túnel') + '</option>').join('');
 
@@ -77,28 +79,69 @@ function inlineRecipeFormula(entry, panel) {
   renderChoices();
 }
 
-function openInlineRecipe(entry, button) {
+function toggleInlineRecipe(button) {
   const row = button.closest('tr');
   const table = row.closest('table');
-  const scroller = table.parentElement;
+  const wrapper = table.parentElement;
+  const scroller = getComputedStyle(wrapper).overflowY === 'auto' && wrapper.scrollHeight > wrapper.clientHeight
+    ? wrapper : document.scrollingElement;
   const top = row.getBoundingClientRect().top;
-  const previous = table.querySelector('.inline-recipe-row');
+  const previous = row.parentElement.querySelector(':scope > .inline-recipe-row');
   const wasOpen = button.getAttribute('aria-expanded') === 'true';
   if (previous) {
-    const previousButton = previous.previousElementSibling.querySelector('[data-filter-recipe]');
-    previousButton.setAttribute('aria-expanded', 'false');
-    previousButton.removeAttribute('aria-controls');
+    const previousButton = previous.previousElementSibling.querySelector('[aria-expanded="true"]');
+    previousButton?.setAttribute('aria-expanded', 'false');
+    previousButton?.removeAttribute('aria-controls');
     previous.remove();
   }
-  if (wasOpen) return;
+  const maintainPosition = () => {
+    scroller.scrollTop += row.getBoundingClientRect().top - top;
+  };
+  if (wasOpen) {
+    maintainPosition();
+    return null;
+  }
 
   const item = document.createElement('tr');
   item.className = 'inline-recipe-row';
   const cell = item.insertCell();
   cell.colSpan = row.cells.length;
-  cell.id = 'inline-recipe-' + button.dataset.filterRecipe;
+  cell.id = table.id + '-inline-composition';
   button.setAttribute('aria-controls', cell.id);
   button.setAttribute('aria-expanded', 'true');
+  return {
+    cell,
+    place() {
+      row.after(item);
+      maintainPosition();
+    }
+  };
+}
+
+function openInlineFormula(source, recipe, button) {
+  const detail = toggleInlineRecipe(button);
+  if (!detail) return;
+  const { cell, place } = detail;
+  const rate = recipe.custo_R_kg;
+  cell.innerHTML = '<section><h4>' + esc(names[source] + ' · ' + recipe.numero + ' · ' + recipe.receita) + '</h4>' +
+    '<p>Custo da fórmula: <strong>' + (rate == null ? 'Preço faltante' : fmt(Number(rate) * 100, 2) + ' centavos/kg') +
+    '</strong></p><p>Composição cadastrada e custo de referência pela carga selecionada.</p>' +
+    '<div class="inline-recipe-controls"><label>Equipamento<select data-inline-formula></select></label>' +
+    '<label>Carga no recorte<select data-inline-load></select></label></div><div data-inline-costing></div></section>';
+  inlineRecipeFormula({source, name: recipe.receita, ws: state.weeks}, cell, recipe);
+  if (recipe.fases?.length) {
+    cell.querySelector('section').insertAdjacentHTML('beforeend', '<details><summary>Dosificações por fase</summary>' +
+      inlineRecipeTable(['Fase', 'Dosificação', 'Canal / produto', 'Atraso (s)', 'Dose ml/kg', 'Preço R$/L'], recipe.fases.map(phase =>
+        [phase.fase, phase.dosificacao, 'CH' + phase.canal + ' · ' + phase.produto, phase.atraso_segundos ?? '—',
+          fmt(phase.dose_ml_kg, 3), phase.preco_R_L == null ? '—' : fmt(phase.preco_R_L, 4)])) + '</details>');
+  }
+  place();
+}
+
+function openInlineRecipe(entry, button) {
+  const detail = toggleInlineRecipe(button);
+  if (!detail) return;
+  const { cell, place } = detail;
   const fromTunnel = entry.source === 't';
   const methods = fromTunnel
     ? 'Histórico estimado por rateio do peso do túnel. Preços por vigência.'
@@ -129,7 +172,6 @@ function openInlineRecipe(entry, button) {
     '<p>Referência da fórmula cadastrada. O histórico da tabela usa os cálculos do período.</p>' +
     '<div class="inline-recipe-controls"><label>Equipamento<select data-inline-formula></select></label>' +
     '<label>Carga no recorte<select data-inline-load></select></label></div><div data-inline-costing></div></details></section>';
-  row.after(item);
-  scroller.scrollTop += row.getBoundingClientRect().top - top;
   inlineRecipeFormula(entry, cell);
+  place();
 }

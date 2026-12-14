@@ -214,13 +214,25 @@ def adapt_chemicals(source, tunnel):
         'data-filter-recipe="${i}" aria-expanded="false">${esc(x.name)}'
     )
     source = replace_once(source, "if(x.r)openDecisionRecipe(x.source,x.name,x.ws,b)", "openInlineRecipe(x,b)")
+    source = replace_once(
+        source,
+        """$('rFormulaAll').querySelectorAll('[data-formula]').forEach(b=>b.onclick=()=>{const r=FORMULAS_TUNEL.receitas.find(x=>x.numero===Number(b.dataset.formula));hubSource='t';hubName=r.numero+' · '+r.receita;$('rHubEquipment').value='t';$('rFormulaMode').value='formula';updateHubCatalog();renderRecipeHub();recipeHub.scrollIntoView({behavior:'smooth',block:'start'})});""",
+        """$('rFormulaAll').querySelectorAll('[data-formula]').forEach(b=>{b.setAttribute('aria-expanded','false');b.onclick=()=>openInlineFormula('t',FORMULAS_TUNEL.receitas.find(x=>x.numero===Number(b.dataset.formula)),b)});"""
+    )
+    source = replace_once(
+        source,
+        """$('rEFormulaAll').querySelectorAll('[data-ef]').forEach(b=>b.onclick=()=>{const r=FORMULAS_EXTRATORAS.receitas.find(x=>x.id===b.dataset.ef);hubName=r.numero+' - '+r.receita;updateHubCatalog();renderRecipeHub();recipeHub.scrollIntoView({behavior:'smooth',block:'start'})});""",
+        """$('rEFormulaAll').querySelectorAll('[data-ef]').forEach(b=>{b.setAttribute('aria-expanded','false');b.onclick=()=>openInlineFormula('e',FORMULAS_EXTRATORAS.receitas.find(x=>x.id===b.dataset.ef),b)});"""
+    )
+    source = source.replace("Clique na receita para ver os produtos acima.", "Clique na receita para abrir a composição logo abaixo.")
     invalid_loads = (ROOT / "dev/chemical-unmatched-loads.js").read_text()
     inline_recipe = (ROOT / "dev/chemical-inline-recipe.js").read_text()
     source = replace_once(source, "renderFormulaCompare();renderRecipeHub();\n\n})();",
                           "renderFormulaCompare();renderRecipeHub();\n" + invalid_loads + inline_recipe + "\n})();")
     return replace_once(source, "</style></head>", """
-.d-table-scroll:has(>#dRecipeTable){overflow-anchor:none}
-#dRecipeTable .inline-recipe-row>td{padding:12px;background:#132b3c}
+:root:has(.inline-recipe-row),.d-table-scroll:has(>#dRecipeTable){overflow-anchor:none}
+.inline-recipe-row>td{padding:12px;background:#132b3c}
+.r-products-scroll:has(>table>.inline-recipe-row),.r-products-scroll:has(>table>tbody>.inline-recipe-row){overflow-anchor:none}
 .inline-recipe-row section{min-width:0}.inline-recipe-row h4{margin:0 0 6px}
 .inline-recipe-row dl,.inline-recipe-controls{display:flex;flex-wrap:wrap;gap:8px}
 .inline-recipe-row dl div{background:#1d3749;padding:7px 10px;border-radius:6px}
@@ -229,8 +241,8 @@ def adapt_chemicals(source, tunnel):
 .inline-recipe-controls label{min-width:0;max-width:100%}.inline-recipe-controls select{display:block;max-width:100%}
 .inline-recipe-scroll{overflow:auto}.d-table-scroll #dRecipeTable .inline-recipe-scroll table{min-width:0}
 @media(max-width:700px){
- #dRecipeTable>tbody>.inline-recipe-row{display:block}
- #dRecipeTable>tbody>.inline-recipe-row>td::before{display:none}
+ table>tbody>.inline-recipe-row{display:block}
+ table>tbody>.inline-recipe-row>td::before{display:none}
  .inline-recipe-scroll td{overflow-wrap:anywhere}
 }
 </style></head>""")

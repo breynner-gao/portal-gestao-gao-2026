@@ -41,6 +41,41 @@ def check_recipe_inline(frame):
     expect(detail).to_have_count(0)
 
 
+def check_formula_lists_inline(frame):
+    frame.locator("#fPeriodMode").select_option("last12")
+    frame.locator("#rHubEquipment").select_option("t")
+    frame.locator("#rFormulaMode").select_option("formula")
+    tunnel = frame.locator('#rFormulaAll [data-formula="3"]')
+    tunnel.scroll_into_view_if_needed()
+    top = tunnel.evaluate("(e) => e.getBoundingClientRect().top")
+    tunnel.click()
+    expect(tunnel).to_have_attribute("aria-expanded", "true")
+    assert abs(tunnel.evaluate("(e) => e.getBoundingClientRect().top") - top) < 3
+    detail = frame.locator("#rFormulaAll .inline-recipe-row")
+    expect(detail).to_contain_text("R$ 6,22")
+    expect(detail.locator("[data-inline-load]")).to_have_value("V108742")
+    detail.locator("[data-inline-load]").select_option("V108741")
+    expect(detail).to_contain_text("R$ 6,39")
+    tunnel.click()
+    expect(detail).to_have_count(0)
+
+    frame.locator("#rHubEquipment").select_option("e")
+    frame.locator("#rFormulaMachine").select_option("4")
+    extractor = frame.locator('#rEFormulaAll [data-ef="4-16"]')
+    extractor.scroll_into_view_if_needed()
+    top = extractor.evaluate("(e) => e.getBoundingClientRect().top")
+    extractor.click()
+    assert abs(extractor.evaluate("(e) => e.getBoundingClientRect().top") - top) < 3
+    detail = frame.locator("#rEFormulaAll .inline-recipe-row")
+    expect(detail).to_contain_text("COLAFITA")
+    expect(detail).to_contain_text("R$ 89,49")
+    expect(detail.locator("[data-inline-load] option:checked")).to_contain_text("nominal")
+    detail.get_by_text("Dosificações por fase").click()
+    expect(detail.locator("details table tbody td[data-label='Fase']").first).to_be_visible()
+    extractor.click()
+    expect(detail).to_have_count(0)
+
+
 def check_chemicals(frame):
     frame.wait_for_selector("#dDecision")
     expect(frame.locator("#dDecision")).to_contain_text("R$ 0,10/kg")
@@ -175,6 +210,7 @@ def main():
                 args.screenshots.mkdir(parents=True,exist_ok=True)
                 page.screenshot(path=args.screenshots / f"quimicos-{width}.png")
             check_recipe_inline(frame)
+            check_formula_lists_inline(frame)
             if width > 900:
                 check_chemicals(frame)
             page.locator('#sgq-operational-review').get_by_role("link",name="Costura",exact=True).click()
