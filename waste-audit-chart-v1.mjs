@@ -237,6 +237,11 @@ function button(label,onClick){
   const node=document.createElement('button');node.type='button';node.textContent=label;node.onclick=onClick;return node;
 }
 
+export function hospitalWasteGrams(period){
+  const {hospitalWasteKg:waste,hospitalSortedKg:sorted,samePeriod,validated}=period??{};
+  return samePeriod===true&&validated===true&&Number.isFinite(waste)&&waste>=0&&Number.isFinite(sorted)&&sorted>0?1000*waste/sorted:null;
+}
+
 export function mountWasteChart(root,records,annual,navigate,inspect,readTriageCost,target){
   let scoped=records,documented=annual?annualChartRows(records,annual):records,month='all',week='all',day=null,viewMode='monthly',source='pdf',metric='kg',comparison='total',showTrend=false,observer,previousWindow;
   root.innerHTML=`<div class="wa-chart-head"><div><h3>Pesos de resíduos e custo por kg triado</h3><p class="waste-sub" data-wa-chart-path></p></div>
@@ -273,11 +278,13 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
     const view=(source==='pdf'?documented:scoped).filter(row=>!triageOnly||row.v[0]!=null);
     const points=seriesFor(view,source,level).map(point=>{
       const selection=level==='month'?[point.key,'all']:level==='week'?[month,point.key]:[month,week,point.key];
-      return {...point,selection,triageCost:readTriageCost(level,selection)};
+      const triageCost=readTriageCost(level,selection);
+      return {...point,selection,triageCost,hospitalGrams:level==='month'?hospitalWasteGrams(triageCost.hospital):null};
     });
     const showCost=points.some(point=>point.triageCost.perKg!=null);
     get('note').textContent+=showCost?' Linha tracejada na faixa de custo: meta de '+formatWasteCostCents(target)+'.':
       ' Sem base de custo por kg triado no recorte.';
+    if(level==='month')get('note').textContent+=' Resíduo hospitalar por kg de roupa hospitalar triada (g/kg): '+(points.some(point=>point.hospitalGrams!=null)?'consulte cada mês.':'dado indisponível.');
     const path=get('path'),content=get('content');
     path.replaceChildren();
     if(month!=='all'||week!=='all'||viewMode==='weekly') path.append(button('Voltar aos meses',()=>navigate('all','all')),document.createTextNode(' › '));
@@ -307,7 +314,8 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
         const summary=triageOnly?point.label+' · Triagem GAO: '+formatDetail(point.triaged,point.totalSorted):point.label+' · '+companies.map((name,i)=>name+': '+formatDetail(point.weights[i],point.totalSorted)).join(' · ')+' · Total das coletoras: '+formatDetail(totalCollected(point.weights),point.totalSorted)+(point.weights.filter(value=>value!==null).length===1?' (uma coletora com dados)':'')+' · Lixo triado: '+formatDetail(point.triaged,point.totalSorted)+(point.partial?' · período parcial':'');
         const triageCost=point.triageCost.perKg;
         const caption=summary+' · Custo por kg triado: '+formatWasteCostCents(triageCost)+
-          (point.triageCost.missing?.length||point.triageCost.dayLimit?' · parcial':'');
+          (point.triageCost.missing?.length||point.triageCost.dayLimit?' · parcial':'')+
+          (level==='month'?' · Resíduo hospitalar: '+(point.hospitalGrams==null?'dado indisponível':point.hospitalGrams.toLocaleString('pt-BR',{maximumFractionDigits:2})+' g/kg de roupa hospitalar triada'):'');
         const action=button('',()=>inspect(point,level,source,point.selection));
         action.setAttribute('aria-haspopup','dialog');
         action.setAttribute('aria-label','Conferir '+caption);action.title=caption;
@@ -315,7 +323,12 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
         if(point.key===day) details.textContent=caption;
         action.onfocus=()=>{details.textContent=caption;};
         actions.append(action);
-        const label=document.createElement('span');label.textContent=point.label+(point.partial?' *':'');labels.append(label);
+        const label=document.createElement('span');label.textContent=point.label+(point.partial?' *':'');
+        if(level==='month'&&point.hospitalGrams!=null){
+          const hospital=document.createElement('small');hospital.style.display='block';
+          hospital.textContent=point.hospitalGrams.toLocaleString('pt-BR',{maximumFractionDigits:2})+' g/kg hospitalar';label.append(hospital);
+        }
+        labels.append(label);
       }
       plot.append(canvas,actions,labels);scroll.append(plot);content.append(scroll,details);
       if(sameWindow) scroll.scrollLeft=previousScroll;

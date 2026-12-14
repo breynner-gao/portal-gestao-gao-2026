@@ -1,3 +1,4 @@
+import {mountBathChecklist} from './chemical-bath-checklist-v1.mjs?v=1';
 import {esc} from './chemical-analysis-rules-v1.mjs?v=3';
 
 const steps=[
@@ -88,7 +89,7 @@ function lmsTable(program){
   <tbody>${program.etapas.map(stage=>'<tr>'+columns.map(([key])=>'<td>'+esc(stage[key]??'—')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 }
 
-export async function mountRecipeR2(host,{units,backend,canExecute,canReview,actor}){
+export async function mountRecipeR2(host,{units,backend,canExecute,canReview,actor,responsible}){
   if(!units.length){
     host.textContent='A base de cargas está disponível para perfis autorizados na unidade GAO LAVANDERIA.';
     return;
@@ -105,7 +106,7 @@ export async function mountRecipeR2(host,{units,backend,canExecute,canReview,act
   </div>
   <div id="r2-load-info"></div><p id="r2-message" role="status" aria-live="polite"></p>
   <div class="r2-actions"><button type="button" class="primary" id="r2-open">Iniciar / reabrir coleta</button></div>
-  <div id="r2-session"></div>
+  <div id="r2-session"></div><details class="r2-panel" id="r2-checklist" hidden></details>
   <details class="r2-panel" id="r2-lms"><summary>Consultar programas de água e dreno do LMS</summary>
     <p>44 programas e 316 etapas transcritas de 49 páginas. Grupos documentais separados das receitas químicas. A versão instalada em cada máquina está pendente de validação.</p>
     <p>Level, Inlets, válvulas e sinais permanecem como no documento. Level não representa litros e sinal em segundos não representa dose.</p>
@@ -116,6 +117,12 @@ export async function mountRecipeR2(host,{units,backend,canExecute,canReview,act
   const value=id=>get(id).value;
   const message=msg=>get('message').textContent=msg;
   let catalog=[],recipe,session,photo,photoURL,loading=false,pendingRequest=null,lms;
+  const checklist=get('checklist');
+  const refreshChecklist=backend.checklist?mountBathChecklist(checklist,{
+    context:()=>({unit:value('unit'),machine:value('machine'),responsible}),
+    backend:backend.checklist,canWrite:canExecute(actor)
+  }):null;
+  checklist.hidden=!refreshChecklist;
   const reference=(key,week=null)=>backend.reference(value('unit'),key,week);
   const resetPhoto=()=>{if(photoURL)URL.revokeObjectURL(photoURL);photoURL=null;photo=null;};
   const editable=()=>session?.status==='open'&&canExecute(session.created_by);
@@ -166,6 +173,7 @@ export async function mountRecipeR2(host,{units,backend,canExecute,canReview,act
     if(resetMachine)get('machine').innerHTML=options(machines.map(n=>[n,n]));
     get('recipe').innerHTML=options(matching.filter(r=>r.machine===value('machine')).map(r=>[r.id,r.number+' · '+r.name]));
     await loadRecipe(true);
+    if(refreshChecklist)void refreshChecklist();
   }
   async function loadCatalog(){
     catalog=await reference('catalog');

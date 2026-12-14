@@ -1,5 +1,5 @@
 import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
-import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=19';
+import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=20';
 import { embedWasteReportPdfs, renderWasteManagementReport, wasteReportDateRange, wasteReportSpending } from './waste-management-report-v1.mjs?v=3';
 
 const references = {
@@ -1149,6 +1149,36 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       leading:true,
       render(target){
         appendChartTriageCost(target,point.triageCost,events.filter(item=>inPeriod(item.date)));
+        if(level==='month'){
+          const hospital=document.createElement('p');
+          hospital.textContent='Resíduo hospitalar por kg de roupa hospitalar triada: '+
+            (point.hospitalGrams==null?'dado indisponível. A categoria precisa estar identificada no resíduo e na triagem no mesmo período.':point.hospitalGrams.toLocaleString('pt-BR',{maximumFractionDigits:2})+' g/kg.');
+          target.append(hospital);
+          const sectorHeading=document.createElement('h4');
+          sectorHeading.textContent='Triagem e resíduos por setor';
+          target.append(sectorHeading);
+          const unavailable='Dado indisponível';
+          const sectorRows=['Hospitalar','Hoteleira'].map((label,index)=>{
+            const base=index===0?point.triageCost.hospital:point.triageCost.hotel;
+            const valid=base?.validated===true&&base?.samePeriod===true;
+            const sorted=index===0?base?.hospitalSortedKg:base?.hotelSortedKg;
+            const waste=index===0?base?.hospitalWasteKg:base?.hotelWasteKg;
+            const cost=base?.costReais;
+            const amount=value=>valid&&Number.isFinite(value)&&value>=0?value.toLocaleString('pt-BR',{maximumFractionDigits:2})+' kg':unavailable;
+            return [label,amount(sorted),amount(waste),valid&&Number.isFinite(cost)&&cost>=0&&Number.isFinite(sorted)&&sorted>0?formatWasteCostCents(cost/sorted):unavailable];
+          });
+          const sectorTable=document.createElement('table');
+          const sectorHead=sectorTable.createTHead().insertRow();
+          for(const label of ['Setor','Roupa triada','Resíduo','Custo por kg triado']){
+            const th=document.createElement('th');th.scope='col';th.textContent=label;sectorHead.append(th);
+          }
+          const sectorBody=sectorTable.createTBody();
+          for(const values of sectorRows){
+            const tr=sectorBody.insertRow();
+            for(const value of values)tr.insertCell().textContent=value;
+          }
+          target.append(sectorTable);
+        }
         const collected=sumRecorded(point.weights);
         const labels=['Indicom','Bioreverse','Total das coletoras','Lixo GAO','Roupa triada GAO (CRM)'];
         const metrics=[...point.weights,collected,point.triaged,point.totalSorted];

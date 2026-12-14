@@ -42,9 +42,9 @@ export async function mount(host,{previewStyles='',launch=false,recipeMount=null
   if(name==='painel')drawChart();
   if(name==='receitasR2'&&org&&!$('receitasR2').dataset.initialized){
    $('receitasR2').dataset.initialized='true';
-   const component=recipeMount?Promise.resolve({mountRecipeR2:recipeMount}):import('./chemical-recipe-r2.mjs?v=2');
+   const component=recipeMount?Promise.resolve({mountRecipeR2:recipeMount}):import('./chemical-recipe-r2.mjs?v=3');
    component.then(({mountRecipeR2})=>mountRecipeR2($('receitasR2'),{
-    units:units.filter(unit=>unit.name==='GAO LAVANDERIA'),actor:uid,canExecute:actor=>allowed('manage')||allowed('execute')&&actor===uid,canReview:allowed('manage')||allowed('review'),
+    units:units.filter(unit=>unit.name==='GAO LAVANDERIA'),actor:uid,responsible:profile?.full_name||profile?.username,canExecute:actor=>allowed('manage')||allowed('execute')&&actor===uid,canReview:allowed('manage')||allowed('review'),
     backend:recipeBackend
    })).then(cleanup=>{recipeCleanup=cleanup;if(!host.isConnected)recipeCleanup?.();}).catch(error=>{
     delete $('receitasR2').dataset.initialized;$('receitasR2').textContent=error.message;
@@ -62,6 +62,10 @@ export async function mount(host,{previewStyles='',launch=false,recipeMount=null
  }
  const recipeRow=async(name,body)=>{const result=await rpc(name,body);return Array.isArray(result)?result[0]:result;};
  const recipeBackend={
+  checklist:{
+   list:(unit,machine)=>rpc('chemical_bath_checklist_list',{p_org:org,p_unit:unit,p_machine:machine}),
+   save:(unit,machine,date,results)=>rpc('chemical_bath_checklist_register',{p_org:org,p_unit:unit,p_machine:machine,p_date:date,p_results:results})
+  },
   reference:(unit,key,week)=>rpc('chemical_recipe_r2_reference',{p_org:org,p_unit:unit,p_key:key,p_week:week}),
   async find(unit,source,id){
    const rows=await api('/rest/v1/chemical_recipe_r2_sessions?'+new URLSearchParams({

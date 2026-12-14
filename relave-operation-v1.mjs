@@ -1,3 +1,4 @@
+import {groupAuditRows,kgRate,rankOccurrences} from './relave-auditoria-v1.mjs?v=1';
 import { renderDailyReport, renderHistoricalCustomerReport, customerOccurrenceTarget, customerOccurrenceStatus, weightDifferenceLabel, regression } from './relave-daily-report-v1.mjs?v=12';
 import { openReport } from './relave-report-export-v1.mjs?v=1';
 
@@ -342,10 +343,64 @@ function renderMonthlyClients(companyPanel){
   '</tbody></table>':'<p class="muted">Nenhum cliente com dados neste mês.</p>';
 }
 
+function renderAuditPanel(occurrence, rows){
+ let panel=$('relave-period-audit');
+ if(!panel){
+  panel=document.createElement('details');panel.id='relave-period-audit';panel.className='panel';
+  $('relave-rankings').before(panel);
+ }
+ const formatRate=rate=>rate==null?'Dado indisponível':pct(rate);
+ const formatKg=(value, available)=>available?kg(value):'Dado indisponível';
+ const table=(headers,body)=>'<div class="table"><table><thead><tr>'+headers.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+ const cell=value=>'<td>'+esc(value)+'</td>';
+ if(occurrence){
+  const groups=groupAuditRows(rows,weekOf);
+  panel.innerHTML='<summary>Auditoria por semana ISO</summary><p>Portal · % = kg de relave ÷ kg triados nas comandas conferidas do recorte. Meta até 2%. A visão da empresa usa a triagem interna GAO. O histórico importado tem cobertura própria.</p>'+
+   table(['Semana e datas disponíveis','Relave','Triado do cliente','% no cliente','% na empresa','Pendentes','Comandas'],groups.map(([key,records],index)=>{
+    const t=totals(records), pending=pendingCommands(records,weighingChecks(records));
+    const company=totals(entries.filter(r=>kindOf(r)==='internal'&&inPeriod(r.date)&&weekOf(r.date)===key));
+    const dates=records.map(r=>r.date).sort();
+    return '<tr>'+[key+' · '+dayLabel(dates[0])+' a '+dayLabel(dates.at(-1)),formatKg(t.waste,records.some(r=>Array.isArray(r.items))),formatKg(t.sorted,t.sorted>0),formatRate(t.rate),formatRate(t.rate==null?null:kgRate(t.waste,company.sorted)),pending.size].map(cell).join('')+
+    '<td><button type="button" data-audit-week="'+index+'">Ver comandas</button></td></tr>';
+   }).join(''))+
+   [['reason','Motivos registrados'],['type','Produtos / enxoval'],['client','Clientes']].map(([key,label])=>
+    '<h3>'+label+'</h3>'+table(['Registro','Kg de relave'],rankOccurrences(rows,key).slice(0,10).map(([name,weight])=>'<tr>'+cell(name)+cell(kg(weight))+'</tr>').join(''))).join('')+
+   '<p>Motivos informados nas comandas orientam a investigação. A causa raiz depende de evidência e conferência.</p>';
+  panel.querySelectorAll('[data-audit-week]').forEach(b=>b.onclick=()=>{
+   const [key,records]=groups[Number(b.dataset.auditWeek)];
+   showList(records,key,pendingCommands(records,weighingChecks(records)));
+  });
+  return;
+ }
+ const previousDates=Array.from(panel.querySelectorAll('[data-day-pickers] select'),s=>s.value);
+ const dates=groupAuditRows(entries.filter(r=>kindOf(r)==='internal'),date=>date).reverse();
+ panel.innerHTML='<summary>Comparar dias de relave interno</summary><p>Marque dois ou mais dias, inclusive de semanas diferentes. Meta de referência de 2,50%.</p><div class="controls" data-day-pickers></div><div data-day-result aria-live="polite"></div>';
+ const pickers=panel.querySelector('[data-day-pickers]');
+ const add=(chosen='')=>{const tag=document.createElement('label');tag.textContent='Dia '+(pickers.querySelectorAll('select').length+1);
+  const select=document.createElement('select');select.add(new Option('Selecione',''));
+  for(const [date] of dates)select.add(new Option(date.split('-').reverse().join('/'),date));
+  select.value=chosen;select.onchange=draw;tag.append(select);pickers.insertBefore(tag,plus);
+ };
+ const plus=document.createElement('button');plus.type='button';plus.textContent='Adicionar dia';plus.onclick=()=>add();pickers.append(plus);
+ function draw(){
+  const selected=new Set(Array.from(pickers.querySelectorAll('select'),s=>s.value).filter(Boolean));
+  const result=panel.querySelector('[data-day-result]');
+  if(selected.size<2){result.textContent='Selecione pelo menos dois dias diferentes.';return;}
+  const active=dates.filter(([date])=>selected.has(date));
+  result.innerHTML=table(['Dia','Kg triados','Kg de relave','% · meta 2,50%','Comandas'],active.map(([date,records],index)=>{
+   const t=totals(records);
+   return '<tr>'+[date,formatKg(t.sorted,t.sorted>0),formatKg(t.waste,records.some(r=>Array.isArray(r.items))),formatRate(t.rate)].map(cell).join('')+'<td><button data-audit-day="'+index+'" type="button">Ver comandas</button></td></tr>';
+  }).join(''));
+  result.querySelectorAll('[data-audit-day]').forEach(b=>b.onclick=()=>{const [date,records]=active[Number(b.dataset.auditDay)];showList(records,date);});
+ }
+ (previousDates.length?previousDates:['','']).forEach(add);draw();
+}
+
 function render(){
  const rows=filtered(), occurrence=scopeKind==='customer', t=totals(rows);
  const customer=entries.filter(r=>kindOf(r)==='customer'&&inPeriod(r.date));
  const checks=weighingChecks(rows), pending=pendingCommands(rows,checks);
+ renderAuditPanel(occurrence,rows);
  $('scope-internal').setAttribute('aria-pressed',String(!occurrence));
  $('scope-customer').setAttribute('aria-pressed',String(occurrence));
  view.querySelector('#weighing h2').textContent='Conferência de peso · '+(occurrence?'Relave por ocorrência do cliente':'Relave interno GAO');

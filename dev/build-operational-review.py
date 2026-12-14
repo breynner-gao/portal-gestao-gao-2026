@@ -284,6 +284,38 @@ def adapt_chemicals(source, tunnel):
   const anchor=document.createElement('a');anchor.href=url;anchor.download='quimicos-memoria-do-custo.csv';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  const ds=DATA.weightAuditDaily.filter(d=>requested.includes(d.semana_inicio))""")
+    source = replace_once(source, "return {week:r.semana_inicio,tunnel,extractors,weight:r.kg_triado_crm,",
+      """return {week:r.semana_inicio,tunnel,extractors,weight:r.kg_triado_crm,
+       tunnelKg:r.tunel_registros>0?r.tunel_kg_registrado:null, extractorKg:r.extratora_registros_arquivo>0?r.extratora_kg_nominal_arquivo:null,
+       periodStatus:r.periodo_status,""")
+    loading_model = (ROOT / "dev/weekly-loading-estimate.js").read_text()
+    source = replace_once(source, " const components=costRows.map", loading_model + """ const equipmentRate=(cost,kg)=>Number.isFinite(cost)&&cost>=0&&Number.isFinite(kg)&&kg>0?cost/kg:null;
+ const equipmentRows=costRows.map(row=>[row.week,row.tunnel,row.tunnelKg,equipmentRate(row.tunnel,row.tunnelKg),row.extractors,row.extractorKg,equipmentRate(row.extractors,row.extractorKg),row.periodStatus]);
+ const equipmentTable=document.createElement('div');equipmentTable.className='d-table-scroll';equipmentTable.innerHTML='<table id="dEquipmentCostMemory"></table>';memo.append(equipmentTable);
+ table('dEquipmentCostMemory',['Semana ISO (início)','Custo túnel (R$)','Kg túnel registrados','R$/kg túnel','Custo extratoras simulado (R$)','Kg extratoras nominais','R$/kg nominal','Cobertura'],equipmentRows.map(row=>row.map((value,index)=>value==null?'Dado indisponível':typeof value==='number'?fmt(value,index===3||index===6?4:2):esc(value))));
+ const loading=document.createElement('details');
+ loading.innerHTML='<summary>Estimativa semanal de carregamento das extratoras</summary><p>100 × (kg triados CRM − kg lavados no túnel) ÷ kg nominais nas extratoras. O histórico disponível ainda requer conferência de período, escopo, estoque em processo e relave.</p><div class="d-table-scroll"><table id="dLoadingEstimate"></table></div>';
+ memo.append(loading);
+ table('dLoadingEstimate',['Semana ISO (início)','Kg triados CRM','Kg túnel','Kg nominais extratoras','Estimativa','Validação'],costRows.map(row=>{
+  const result=weeklyLoadingEstimate({crm:row.weight,tunnel:row.tunnelKg,extractor:row.extractorKg});
+  return [row.week,row.weight,row.tunnelKg,row.extractorKg,result.rate===null?'Dado indisponível':fmt(result.rate,2)+'%',result.status].map(value=>value==null?'—':typeof value==='number'?fmt(value,2):esc(value));
+ }));
+ const components=costRows.map""")
+    source = replace_once(source, "decisionChart('dWeightGraph',wr,'weight');", """decisionChart('dWeightGraph',wr,'weight');
+ const weightGraph=$('dWeightGraph');
+ if(!$('dWeightExpand')){
+  const expand=document.createElement('button');
+  expand.id='dWeightExpand';expand.type='button';expand.textContent='Ampliar gráfico';
+  const holder=document.createComment('Posição do gráfico de peso');
+  weightGraph.before(expand,holder);
+  const enlarged=document.createElement('dialog');enlarged.style.cssText='width:min(95vw,1400px);max-width:95vw;background:#162639;color:#eff7ff;border:1px solid #486579;max-height:90vh;overflow:auto';
+  enlarged.innerHTML='<h2>Peso lavado × triagem CRM</h2><p>Túnel · Extratoras (peso nominal) · Total · Triagem CRM. Selecione uma barra para conferir o período.</p><form method="dialog"><button>Fechar ampliação</button></form>';
+  document.body.append(enlarged);
+  expand.onclick=()=>{enlarged.append(weightGraph);enlarged.showModal();};
+  enlarged.addEventListener('close',()=>{holder.after(weightGraph);expand.focus();});
+ }
+ """)
+    source = replace_once(source, "const w=b.dataset.dweek,s=b.dataset.dsource;if(s==='g')", "const w=b.dataset.dweek,s=b.dataset.dsource;if(host==='dWeightGraph')b.closest('dialog')?.close();if(s==='g')")
     source = replace_once(source, 'id="dAuditCostNumbers"></div>', 'class="d-table-scroll"><table id="dAuditCostNumbers"></table></div>')
     family_model = (ROOT / "dev/chemical-recipe-families.js").read_text()
     formula_render = "renderFormulaCompare=function(){"
