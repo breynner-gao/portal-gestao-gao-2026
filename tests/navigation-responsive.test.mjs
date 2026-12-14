@@ -78,12 +78,25 @@ test('gaveta tem controle acessível e persiste preferência de abertura', () =>
   assert.match(ui, /if\(toggle\.textContent!==label\)toggle\.textContent=label/);
 });
 
+function navigationAt(location) {
+  const start = core.indexOf('const I=');
+  const end = core.indexOf('const B=', start);
+  return new Function('location', core.slice(start, end) + 'return {route:R(), href:H, productionMenu:qualitySubnav()};')(location);
+}
+
+test('Químicos e Costura auditados têm entradas separadas no menu Produção', () => {
+  for (const [path, label] of [['/producao/quimicos', 'Químicos'], ['/producao/costura', 'Costura']]) {
+    const {route, productionMenu} = navigationAt({pathname:path, hash:''});
+    assert.equal(route, 'producao');
+    assert.ok(productionMenu.includes(`href="${path}" class="active" aria-current="page">${label}</a>`));
+  }
+});
+
 test('Portal da Facção tem entrada no menu principal e carrega no mesmo painel do Enxoval', () => {
-  const href = new Function('return '+core.match(/const H=([^;]+);/)[1])();
-  const route = new Function('location','return ('+core.match(/const R=(.*?)\};const H=/)[1]+'})()');
+  const {href, route} = navigationAt({pathname:'/enxoval-tecidos/faccao', hash:''});
   assert.match(core, /\['faccao','Portal da Facção'\]/);
   assert.equal(href('faccao'), '/enxoval-tecidos/faccao');
-  assert.equal(route({pathname:href('faccao'),hash:''}), 'faccao');
+  assert.equal(route, 'faccao');
   assert.match(core, /r==='enxoval'\|\|r==='faccao'/);
   assert.match(linen, /path === '\/enxoval-tecidos\/faccao'/);
   assert.match(fabric, /directFactionRoute\?'faction-desk':'overview'/);
