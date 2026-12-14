@@ -27,3 +27,22 @@ export async function persistAnalysisPhotos({files,org,sample,upload,attach}) {
     item.attached=true;
   }
 }
+
+// Confirm the stored object when the upload response is lost or the same path already exists.
+export async function uploadRecipePhoto(path,file,{upload,download}) {
+  try {
+    await upload(path,file);
+  } catch (uploadError) {
+    try {
+      const stored=await download(path);
+      if(stored.type===file.type&&stored.size===file.size){
+        const [original,remote]=await Promise.all([file.arrayBuffer(),stored.arrayBuffer()]);
+        const remoteBytes=new Uint8Array(remote);
+        if(new Uint8Array(original).every((byte,index)=>byte===remoteBytes[index]))return;
+      }
+    } catch {
+      // Keep the original upload error actionable when the verification is unavailable.
+    }
+    throw uploadError;
+  }
+}

@@ -25,3 +25,14 @@ test('reenvio confirma o vínculo com a mesma chave e sem duplicar upload',async
  assert.equal(links,2);
  assert.equal(files[0].attached,true);
 });
+
+test('reenvio da foto da receita reconhece apenas o objeto com os mesmos bytes',async()=>{
+  const {uploadRecipePhoto}=await import('../chemical-analysis-photos-v1.mjs');
+  const original=new Blob([new Uint8Array([37,66,35])],{type:'image/png'});
+  const changed=new Blob([new Uint8Array([37,66,36])],{type:'image/png'});
+  const failed=Error('Falha após enviar');
+  const upload=async()=>{throw failed;};
+  await uploadRecipePhoto('test.png',original,{upload,download:async()=>new Blob([original],{type:original.type})});
+  await assert.rejects(uploadRecipePhoto('test.png',original,{upload,download:async()=>changed}),error=>error===failed);
+  await assert.rejects(uploadRecipePhoto('test.png',original,{upload,download:async()=>{throw Error('403');}}),error=>error===failed);
+});

@@ -1,4 +1,4 @@
-import {validateAnalysisPhotos,persistAnalysisPhotos} from './chemical-analysis-photos-v1.mjs?v=1';
+import {validateAnalysisPhotos,persistAnalysisPhotos,uploadRecipePhoto} from './chemical-analysis-photos-v1.mjs?v=2';
 import {openReport} from './relave-report-export-v1.mjs?v=2';
 import {template} from './chemical-analysis-template-v1.mjs?v=2';
 import {PARAMS,TYPES,esc,fmt,numeric,validateSample,validSampleDate,filterSamples,comparableSeries,linearTrend,csvCell} from './chemical-analysis-rules-v1.mjs?v=3';
@@ -10,13 +10,14 @@ const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year
 const dateLabel=d=>d?d.split('-').reverse().join('/'):'Data a informar';
 let activeHost;
 
-export async function mount(host,{previewStyles='',launch=false}={}){
+export async function mount(host,{previewStyles='',launch=false,recipeMount=null}={}){
  const root=host.attachShadow({mode:'open'});
  if(previewStyles){const style=document.createElement('style');style.textContent=previewStyles;root.append(style);}
  else root.innerHTML='<link rel="stylesheet" href="/chemical-analysis-v1.css?v=2">';
+ if(!previewStyles){const style=document.createElement('link');style.rel='stylesheet';style.href='/chemical-recipe-r2.css?v=1';root.append(style);}
  const layout=document.createElement('template');layout.innerHTML=template;root.append(layout.content);
  const $=id=>root.getElementById(id);
- let session,org,uid,profile,units=[],samples=[],criteria=[],products=[],photos=[],can={};
+ let session,org,uid,profile,units=[],samples=[],criteria=[],products=[],photos=[],can={},recipeCleanup;
  let page='painel',selected,formId,expected=0,requestId,saving=false,files=[],draftImages=[],photoCache=new Map(),temporaryUrls=[],evidenceReady=null,payloadFingerprint=null;
  const notify=(message,error=false)=>{$('notice').hidden=!message;$('notice').textContent=message;$('notice').style.color=error?'#a33e44':'';};
  const toast=message=>{$('toast').textContent=message;setTimeout(()=>{$('toast').textContent='';},5000);};
@@ -34,7 +35,53 @@ export async function mount(host,{previewStyles='',launch=false}={}){
  function status(s){const label=s.archived_at?'Amostra arquivada':!s.is_reference&&!validSampleDate(s.payload.date)?'Data inválida · conferir origem':s.assessment;return '<span class="status '+(label==='Fora das faixas cadastradas'?'bad':label==='Dentro das faixas cadastradas'?'ok':'')+'">'+esc(label)+'</span>';}
  function filters(){return {term:$('search').value,type:$('filterType').value,date:$('filterDate').value,until:$('filterUntil').value,unit:$('filterUnit').value,status:$('filterStatus').value};}
  function table(rows){return '<table><thead><tr><th>Amostra / ponto</th><th>Coleta / responsável</th><th>Tipo / unidade</th><th>Avaliação</th><th>Revisão técnica</th><th>Ação</th></tr></thead><tbody>'+rows.map(s=>'<tr><td><b>'+esc(s.payload.source||s.payload.point)+'</b><small>'+esc(s.payload.point||'Ponto a informar')+' · AQ-'+s.id.slice(0,8).toUpperCase()+'</small>'+(s.is_reference?'<span class="reference-tag">Referência · completar coleta</span>':'')+'</td><td>'+dateLabel(s.payload.date)+'<small>'+esc(s.payload.analyst||'Responsável a informar')+'</small></td><td>'+esc(s.payload.type)+'<small>'+esc(units.find(u=>u.id===s.unit_id)?.name)+'</small></td><td>'+status(s)+'</td><td>'+esc(s.review?.conclusion||'Aguardando revisão')+'</td><td><button class="small" data-detail="'+s.id+'">Visualizar</button></td></tr>').join('')+'</tbody></table>'+(rows.length?'':'<p class="empty">Nenhuma análise encontrada.</p>');}
- function showTab(name){page=name;root.querySelectorAll('.page').forEach(el=>el.hidden=el.id!==name);root.querySelectorAll('[data-tab]').forEach(el=>el.setAttribute('aria-selected',String(el.dataset.tab===name)));if(name==='painel')drawChart();}
+ function showTab(name){
+  page=name;
+  root.querySelectorAll('.page').forEach(el=>el.hidden=el.id!==name);
+  root.querySelectorAll('[data-tab]').forEach(el=>el.setAttribute('aria-selected',String(el.dataset.tab===name)));
+  if(name==='painel')drawChart();
+  if(name==='receitasR2'&&org&&!$('receitasR2').dataset.initialized){
+   $('receitasR2').dataset.initialized='true';
+   const component=recipeMount?Promise.resolve({mountRecipeR2:recipeMount}):import('./chemical-recipe-r2.mjs?v=2');
+   component.then(({mountRecipeR2})=>mountRecipeR2($('receitasR2'),{
+    units:units.filter(unit=>unit.name==='GAO LAVANDERIA'),actor:uid,canExecute:actor=>allowed('manage')||allowed('execute')&&actor===uid,canReview:allowed('manage')||allowed('review'),
+    backend:recipeBackend
+   })).then(cleanup=>{recipeCleanup=cleanup;if(!host.isConnected)recipeCleanup?.();}).catch(error=>{
+    delete $('receitasR2').dataset.initialized;$('receitasR2').textContent=error.message;
+   });
+  }
+ }
+ function photoEndpoint(path){return '/storage/v1/object/authenticated/chemical-recipe-r2-evidence/'+path;}
+ async function readRecipePhoto(path){
+  const fetchPrivate=()=>fetch(BASE+photoEndpoint(path),{cache:'no-store',signal:AbortSignal.timeout(25000),
+    headers:{apikey:KEY,Authorization:'Bearer '+token()}});
+  let response=await fetchPrivate();
+  if(response.status===401&&window.GAO_REFRESH_SESSION){await window.GAO_REFRESH_SESSION();response=await fetchPrivate();}
+  if(!response.ok)throw Error('Foto privada indisponível para este perfil.');
+  return response.blob();
+ }
+ const recipeRow=async(name,body)=>{const result=await rpc(name,body);return Array.isArray(result)?result[0]:result;};
+ const recipeBackend={
+  reference:(unit,key,week)=>rpc('chemical_recipe_r2_reference',{p_org:org,p_unit:unit,p_key:key,p_week:week}),
+  async find(unit,source,id){
+   const rows=await api('/rest/v1/chemical_recipe_r2_sessions?'+new URLSearchParams({
+    select:'*',organization_id:'eq.'+org,unit_id:'eq.'+unit,source:'eq.'+source,load_id:'eq.'+id,limit:1
+   }));
+   return rows[0];
+  },
+  open:(unit,recipe,load)=>recipeRow('chemical_recipe_r2_open',{p_org:org,p_unit:unit,p_recipe:recipe,p_load:load}),
+  save:(s,status,capture,path,request)=>recipeRow('chemical_recipe_r2_save',{
+   p_id:s.id,p_revision:s.revision,p_status:status,p_capture:capture,p_photo:path??null,p_request:request
+  }),
+  review:(s,opinion)=>recipeRow('chemical_recipe_r2_review',{p_id:s.id,p_revision:s.revision,p_opinion:opinion}),
+  photo:readRecipePhoto,
+  upload:(path,file)=>uploadRecipePhoto(path,file,{
+   upload:(object,bytes)=>api('/storage/v1/object/chemical-recipe-r2-evidence/'+object,{
+    method:'POST',blob:true,body:bytes,headers:{'Content-Type':bytes.type}
+   }),
+   download:readRecipePhoto
+  })
+ };
  function render(){
   $('recentTable').innerHTML=table(samples.filter(s=>!s.archived_at).slice(0,4));$('historyTable').innerHTML=table(filterSamples(samples,filters()));
   $('newButton').hidden=!(allowed('execute')||allowed('manage'));root.querySelectorAll('[data-new]').forEach(b=>b.hidden=!(allowed('execute')||allowed('manage')));
@@ -61,7 +108,8 @@ export async function mount(host,{previewStyles='',launch=false}={}){
    fillCriteria();await reload();notify('');
    // Evidence data are requested separately, not in every history row.
    void loadEvidence(false);
-   if(launch||location.pathname.replace(/\/+$/,'')===ROUTE+'/lancar')await openForm();
+   if(launch||location.pathname.replace(/\/+$/,'')===ROUTE+'/lancar')showTab('receitasR2');
+   else if(page==='receitasR2')showTab(page);
    try{products=await api('/rest/v1/chemical_products?select=id,name&active=eq.true&order=name');}catch{products=[];}
    const list=document.createElement('datalist');list.id='chemicalProductOptions';list.innerHTML=products.map(p=>'<option value="'+esc(p.name)+'"></option>').join('');root.appendChild(list);$('analysisForm').elements.products.setAttribute('list',list.id);
   }catch(error){notify(error.message,true);$('samplePanel').innerHTML='<h2>Não foi possível carregar</h2><p class="fieldnote">'+esc(error.message)+'</p><button id="retryLoad">Tentar novamente</button>';$('retryLoad').onclick=load;}
@@ -82,6 +130,9 @@ export async function mount(host,{previewStyles='',launch=false}={}){
  function formType(){const bath=$('analysisType').value!=='Água';$('bathFields').hidden=!bath;$('analysisForm').elements.machine.required=bath;$('analysisForm').elements.stage.required=bath;$('analysisTitle').textContent='Análise · '+$('analysisType').value;}
  async function openForm(type='Água',s=null){
   if(s&&!editable(s)||!s&&!allowed('execute')&&!allowed('manage'))return;
+  const legacyType=$('analysisType');
+  for(const option of legacyType.options)option.disabled=!s&&option.value!=='Água';
+  if(!s&&type!=='Água'){showTab('receitasR2');return;}
   const form=$('analysisForm');for(const p of files)URL.revokeObjectURL(p.src);form.reset();payloadFingerprint=null;formId=s?.id||crypto.randomUUID();expected=s?.revision||0;requestId=crypto.randomUUID();files=[];draftImages=[];form.elements.recordId.value=formId;
   form.elements.type.value=s?.payload.type||type;
   if(!s){
@@ -151,7 +202,7 @@ export async function mount(host,{previewStyles='',launch=false}={}){
  };
 
  $('criteriaForm').onsubmit=publishCriteria;for(const id of ['search','filterType','filterDate','filterUntil','filterUnit','filterStatus'])$(id).oninput=render;$('clearFilters').onclick=()=>{for(const id of ['search','filterType','filterDate','filterUntil','filterUnit','filterStatus'])$(id).value='';render();};$('exportCsv').onclick=exportCsv;$('chartMetric').onchange=drawChart;$('chartSeries').onchange=drawChart;
- const observer=new ResizeObserver(drawChart);observer.observe(host);host.cleanup=()=>{observer.disconnect();for(const url of temporaryUrls)URL.revokeObjectURL(url);for(const photo of files)URL.revokeObjectURL(photo.src);};
+ const observer=new ResizeObserver(drawChart);observer.observe(host);host.cleanup=()=>{observer.disconnect();recipeCleanup?.();for(const url of temporaryUrls)URL.revokeObjectURL(url);for(const photo of files)URL.revokeObjectURL(photo.src);};
  await load();
 }
 function scan(){const host=document.getElementById('gao-chemical-analyses');if(host===activeHost)return;if(activeHost&&!activeHost.isConnected){activeHost.cleanup?.();activeHost=null;}if(host&&!host.shadowRoot){activeHost=host;mount(host).catch(error=>{host.textContent='Não foi possível carregar as análises: '+error.message;});}}

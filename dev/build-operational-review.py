@@ -19,6 +19,7 @@ AUDIT = "auditoria-quimicos-20261211/"
 MANIFEST = "manifesto-pacote-sgq-20261213.json"
 CHECKSUM = "1fa3f3dd0feb140f8eaa92b984103f1e936b4fb8629ab988e7543d14eaddccfa"
 CONSOLIDATED_CHECKSUM = "12b3ea53346651017aa8373c9fc92d1336c70b4e10d074ecb797a4d6f57e6d2a"
+R2_CHECKSUM = "14bf662dbfcbe63edc0a6bfe248d4d0da67f773c5bd084bafa7988b81b736720"
 FRAME_POLICY = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
     "img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
@@ -50,10 +51,11 @@ def norm(value):
 
 def read_package(path):
     actual = sha256(path.read_bytes()).hexdigest()
-    require(actual in {CHECKSUM, CONSOLIDATED_CHECKSUM}, "SHA-256 do ZIP divergente")
-    consolidated = actual == CONSOLIDATED_CHECKSUM
-    manifest_name = "MANIFESTO.json" if consolidated else MANIFEST
-    count = 146 if consolidated else 81
+    require(actual in {CHECKSUM, CONSOLIDATED_CHECKSUM, R2_CHECKSUM}, "SHA-256 do ZIP divergente")
+    r2 = actual == R2_CHECKSUM
+    consolidated = actual in {CONSOLIDATED_CHECKSUM, R2_CHECKSUM}
+    manifest_name = "MANIFESTO-R2.json" if r2 else "MANIFESTO.json" if consolidated else MANIFEST
+    count = 169 if r2 else 146 if consolidated else 81
 
     with ZipFile(path) as archive:
         names = archive.namelist()
@@ -283,11 +285,54 @@ def adapt_chemicals(source, tunnel):
  };
  const ds=DATA.weightAuditDaily.filter(d=>requested.includes(d.semana_inicio))""")
     source = replace_once(source, 'id="dAuditCostNumbers"></div>', 'class="d-table-scroll"><table id="dAuditCostNumbers"></table></div>')
+    family_model = (ROOT / "dev/chemical-recipe-families.js").read_text()
+    formula_render = "renderFormulaCompare=function(){"
+    prefix, renderer = source.split(formula_render, 1)
+    paired_layout = """formulaCompare.querySelector('.r-inline-badge').textContent='Receitas por finalidade';
+formulaCompare.querySelector('.cf-title + p').textContent='Receitas de finalidade semelhante ficam na mesma faixa. A classificação de custo é própria de cada equipamento. Cada fórmula mantém sua dosagem e sua carga.';
+formulaCompare.querySelector('.cf-columns').outerHTML='<div class="cf-pair-head"><h4>Túnel <span id="cfTCount"></span></h4><h4>Extratoras <span id="cfECount"></span></h4></div><div id="cfPairedRows"></div>';
+"""
+    renderer = replace_once(renderer,
+        """ for(const [key,host,count] of [['tunnel','cfTunnelCards','cfTCount'],['extractor','cfExtractorCards','cfECount']]){
+  const rows=model[key].sort(sort).map((r,i)=>({...r,rank:i+1})).filter(r=>!q||cfNorm(r.name+' '+r.products.map(p=>p.name).join(' ')).includes(q));$(count).textContent='· '+rows.length+' fórmulas';
+  $(host).innerHTML=rows.map(r=>{""",
+        """ const ranked=Object.fromEntries(Object.entries(model).map(([key,rows])=>[key,rows.sort(sort).map((r,i)=>({...r,rank:i+1}))]));
+ const groups=cfPairRecipes(ranked,q);
+ for(const [key,count] of [['tunnel','cfTCount'],['extractor','cfECount']]){
+  $(count).textContent='· '+groups.reduce((total,group)=>total+group[key].length,0)+' fórmulas';
+ }
+ const card=r=>{""")
+    renderer = replace_once(renderer,
+        """  }).join('')||'<p>Nenhuma receita corresponde ao filtro.</p>';
+ }
+ $('cfCounts').textContent='Período acompanha""",
+        """ };
+ const column=(rows,key,label)=>'<div class="cf-pair-side cf-'+key+'"><h6>'+label+'</h6>'+
+  (rows.length?rows.map(card).join(''):'<p class="cf-no-match">Sem receita similar neste filtro.</p>')+'</div>';
+ $('cfPairedRows').innerHTML=groups.map(group=>'<section class="cf-pair" aria-label="'+esc(group.label??'Receita sem par')+'">'+
+  (group.label?'<h5 class="cf-family-title">'+esc(group.label)+'</h5>':'')+
+  column(group.tunnel,'tunnel','Túnel')+column(group.extractor,'extractor','Extratoras')+'</section>').join('')||
+  '<p>Nenhuma receita corresponde ao filtro.</p>';
+ $('cfCounts').textContent='Período acompanha""")
+    source = prefix + family_model + paired_layout + formula_render + renderer
     invalid_loads = (ROOT / "dev/chemical-unmatched-loads.js").read_text()
     inline_recipe = (ROOT / "dev/chemical-inline-recipe.js").read_text()
     source = replace_once(source, "renderFormulaCompare();renderRecipeHub();\n\n})();",
                           "renderFormulaCompare();renderRecipeHub();\n" + invalid_loads + inline_recipe + "\n})();")
     return replace_once(source, "</style></head>", """
+ .cf-pair-head,.cf-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;align-items:start}
+.cf-pair-head h4{margin:.8rem 0;color:#39b8df}.cf-pair-head h4:last-child{color:#b9a9ff}
+.cf-pair-head span{font-size:.78em;font-weight:400}
+.cf-pair{border-top:1px solid #365064;padding:12px 0 18px}
+.cf-family-title{grid-column:1/-1;margin:0;color:#c5dfef;font-size:1rem}
+.cf-pair-side{min-width:0;display:grid;gap:12px}
+.cf-pair-side .cf-recipe{grid-column:1}.cf-pair-side>h6{display:none;margin:0;color:#c5dfef;font-size:.9rem}
+.cf-no-match{padding:12px;margin:0;color:#a8c6d9;border:1px dashed #365064;border-radius:10px}
+@media(max-width:700px){
+ .cf-pair{grid-template-columns:minmax(0,1fr)}
+ .cf-pair-head,.cf-pair-side:has(>.cf-no-match){display:none}
+ .cf-pair-side>h6{display:block}
+}
 :root:has(.inline-recipe-row),.d-table-scroll:has(>#dRecipeTable){overflow-anchor:none}
 .inline-recipe-row>td{padding:12px;background:#132b3c}
 .r-products-scroll:has(>table>.inline-recipe-row),.r-products-scroll:has(>table>tbody>.inline-recipe-row){overflow-anchor:none}
@@ -329,7 +374,7 @@ def make_frames(files):
     chemicals = text(files[AUDIT + "auditoria-e-proposta.html"])
     sewing = text(files[AUDIT + "costura-proposta.html"])
     tunnel = check_data(files, chemicals, sewing)
-    if "MANIFESTO.json" in files:
+    if {"MANIFESTO.json", "MANIFESTO-R2.json"} & files.keys():
         chemicals = chemicals.replace("Cadastro coletado em 13/12/2026 · ml/kg",
                                     "Cadastro coletado em 13/12/2026 · não reconferido em 14/12 · ml/kg")
         chemicals = chemicals.replace("101 fórmulas consultadas em 13/12/2026 nas seis extratoras",

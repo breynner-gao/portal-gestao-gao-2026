@@ -1,6 +1,7 @@
 """Compile the authenticated modules with offline fixtures for review."""
 import argparse
 import base64
+import json
 from pathlib import Path
 from runpy import run_path
 from subprocess import run
@@ -14,6 +15,7 @@ def main():
     parser.add_argument("zip", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--esbuild", default="esbuild")
+    parser.add_argument("--r2-catalog", type=Path)
     args = parser.parse_args()
     files = BUILDER["read_package"](args.zip)
     frames = BUILDER["make_frames"](files)
@@ -24,12 +26,14 @@ def main():
     sewing_art = base64.b64encode((ROOT / "assets/costura/atividades-v2.webp").read_bytes()).decode()
     fixture = fixture.replace("/assets/costura/atividades-v2.webp", "data:image/webp;base64," + sewing_art)
     style = (ROOT / "chemical-analysis-v1.css").read_text()
+    styles = style + (ROOT / "chemical-recipe-r2.css").read_text() if args.r2_catalog else style
+    data = ('<script type="application/json" id="r2-fixture">' + BUILDER["json_script"](json.loads(args.r2_catalog.read_text())) + "</script>") if args.r2_catalog else ""
     base = """<!doctype html><html lang="pt-BR"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <style>body{background:#111c28;color:#edf6ff;padding:12px;font:16px system-ui;margin:0}button,input,select,textarea{font:inherit;padding:7px}summary{cursor:pointer}</style>"""
     frames["repairs"] = base + '<body data-module="sewing"><p>Ambiente de teste · lançamentos fictícios.</p><main id="q142"></main><script>' + fixture + "</script>"
-    frames["analyses"] = base + '<body data-module="analysis"><p>Ambiente de teste · os arquivos desta prévia ficam na sessão.</p><button type="button" data-simulate>Simular falha no vínculo da próxima foto</button><style id="analysis-style">' + style + '</style><main id="preview-analyses"></main><script>' + fixture + "</script>"
+    frames["analyses"] = base + '<body data-module="analysis"><p>Ambiente de teste · os arquivos desta prévia ficam na sessão.</p><button type="button" data-simulate>Simular falha no vínculo da próxima foto</button><style id="analysis-style">' + styles + '</style><main id="preview-analyses"></main>' + data + '<script>' + fixture + "</script>"
     html = """<!doctype html><html lang="pt-BR"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SGQ · Prévia consolidada de desenvolvimento</title>

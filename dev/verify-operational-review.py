@@ -76,12 +76,32 @@ def check_formula_lists_inline(frame):
     expect(detail).to_have_count(0)
 
 
+def check_formula_pairs(frame, width):
+    search = frame.locator("#cfSearch")
+    search.fill("Relave")
+    pair = frame.locator('#cfPairedRows [aria-label="Relave"]')
+    tunnel = pair.locator(".cf-tunnel article")
+    extractor = pair.locator(".cf-extractor article").first
+    expect(tunnel).to_contain_text("18 · Relave")
+    expect(extractor).to_contain_text("12 · RELAVE HOSPITALA")
+    expect(pair).not_to_contain_text("TESTE MAXCLEAN")
+    a, b = tunnel.bounding_box(), extractor.bounding_box()
+    if width > 900:
+        assert a["x"] < b["x"] and abs(a["y"] - b["y"]) < 2
+    else:
+        assert a["y"] < b["y"] and abs(a["x"] - b["x"]) < 2
+    search.fill("TESTE MAXCLEAN")
+    expect(frame.locator("#cfPairedRows .cf-tunnel article")).to_have_count(0)
+    expect(frame.locator("#cfPairedRows")).to_contain_text("Sem receita similar neste filtro.")
+    search.fill("")
+
+
 def check_chemicals(frame):
     frame.wait_for_selector("#dDecision")
     expect(frame.locator("#dDecision")).to_contain_text("R$ 0,10/kg")
     expect(frame.locator("#dEquipment article")).to_have_count(2)
-    expect(frame.locator("#cfTunnelCards article")).to_have_count(22)
-    expect(frame.locator("#cfExtractorCards article")).to_have_count(20)
+    expect(frame.locator("#cfPairedRows .cf-tunnel article")).to_have_count(22)
+    expect(frame.locator("#cfPairedRows .cf-extractor article")).to_have_count(20)
 
     frame.locator("#fPeriodMode").select_option("last4")
     frame.locator("#fPeriodMode").select_option("range")
@@ -116,15 +136,15 @@ def check_chemicals(frame):
     expect(frame.locator('[data-cf-recipe="t-1"]')).to_contain_text("Canal sem produto")
     frame.locator("#cfZeros").uncheck()
     frame.locator("#cfSearch").fill("COLAFITA")
-    expect(frame.locator("#cfExtractorCards article")).to_have_count(1)
-    expect(frame.locator("#cfExtractorCards article")).to_contain_text("R$ 89,49")
-    expect(frame.locator("#cfExtractorCards article")).to_contain_text("nominal")
+    expect(frame.locator("#cfPairedRows .cf-extractor article")).to_have_count(1)
+    expect(frame.locator("#cfPairedRows .cf-extractor article")).to_contain_text("R$ 89,49")
+    expect(frame.locator("#cfPairedRows .cf-extractor article")).to_contain_text("nominal")
     frame.locator("#cfMachine").select_option("1")
-    expect(frame.locator("#cfExtractorCards article")).to_have_count(0)
+    expect(frame.locator("#cfPairedRows .cf-extractor article")).to_have_count(0)
     frame.locator("#cfSearch").fill("")
-    expect(frame.locator("#cfExtractorCards article")).to_have_count(17)
+    expect(frame.locator("#cfPairedRows .cf-extractor article")).to_have_count(17)
     frame.locator("#cfMachine").select_option("4")
-    expect(frame.locator("#cfExtractorCards article")).to_have_count(16)
+    expect(frame.locator("#cfPairedRows .cf-extractor article")).to_have_count(16)
     frame.locator("#cfMachine").select_option("all")
 
     expect(frame.locator("#dCostGraph")).to_contain_text("META 10 centavos/kg")
@@ -217,6 +237,7 @@ def main():
             if args.screenshots:
                 args.screenshots.mkdir(parents=True,exist_ok=True)
                 page.screenshot(path=args.screenshots / f"quimicos-{width}.png")
+            check_formula_pairs(frame, width)
             check_recipe_inline(frame)
             check_formula_lists_inline(frame)
             if width > 900:

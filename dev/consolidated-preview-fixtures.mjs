@@ -1,5 +1,6 @@
 // Offline adapters for the preview. No production endpoint is contacted.
 import {mountSewing} from '../quality-sewing-v1.mjs';
+import {mountRecipeR2} from '../chemical-recipe-r2.mjs';
 import {mount as mountAnalysis} from '../chemical-analysis-ui-v1.mjs';
 
 const user={id:'00000000-0000-0000-0000-000000000001'};
@@ -24,6 +25,9 @@ if(document.body.dataset.module==='sewing'){
  mountSewing(document.getElementById('q142'),api,{repairsOnly:true,launch:true});
 }else{
  const samples=new Map(), blobs=new Map(), evidence=new Map();
+ const referenceData=document.getElementById('r2-fixture');
+ const recipeCatalog=referenceData?JSON.parse(referenceData.textContent):null;
+ const recipeSessions=new Map(), recipeRequests=new Map();
  let failAttachment=false;
  document.querySelector('[data-simulate]').onclick=event=>{
   failAttachment=true;
@@ -35,6 +39,46 @@ if(document.body.dataset.module==='sewing'){
   const json=()=>JSON.parse(options.body||'{}');
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
   const table=url.pathname.split('/').at(-1);
+  const recipeBucket='/chemical-recipe-r2-evidence/';
+  if(url.pathname.includes(recipeBucket)){
+   const path=url.pathname.split(recipeBucket)[1];
+   if(method==='POST'){
+    blobs.set(path,options.body);
+    return reply({});
+   }
+   return blobs.has(path)?new Response(blobs.get(path)):reply({message:'Foto indisponível'},404);
+  }
+  if(table==='chemical_recipe_r2_reference'&&recipeCatalog){
+   const {p_key:key,p_week:week}=json();
+   if(key==='LMS')return reply(recipeCatalog.lms);
+   if(key==='catalog')return reply(recipeCatalog.recipes.map(({loads,phases,...info})=>info));
+   const recipe=recipeCatalog.recipes.find(r=>r.id===key);
+   return reply({...recipe,weeks:[...new Set(recipe.loads.map(load=>load.week))].sort().reverse(),loads:recipe.loads.filter(l=>l.week===week)});
+  }
+  if(table==='chemical_recipe_r2_sessions')return reply([...recipeSessions.values()].filter(s=>url.searchParams.get('load_id')==='eq.'+s.load_id));
+  if(table==='chemical_recipe_r2_open'){
+   const {p_recipe:recipe,p_load:load}=json();
+   const found=recipeCatalog.recipes.find(r=>r.id===recipe);
+   const id=found.source+':'+load;
+   if(!recipeSessions.has(id))recipeSessions.set(id,{id:crypto.randomUUID(),organization_id:org,created_by:user.id,load_id:load,status:'open',revision:0,opened_at:new Date().toISOString(),capture:{}});
+   return reply(recipeSessions.get(id));
+  }
+  if(table==='chemical_recipe_r2_save'||table==='chemical_recipe_r2_review'){
+   const params=json();
+   const row=[...recipeSessions.values()].find(s=>s.id===params.p_id);
+   if(params.p_request&&recipeRequests.has(params.p_request))return reply(row);
+   if(row.revision!==params.p_revision)return reply({message:'Revisão desatualizada'},409);
+   if(table.endsWith('_review'))row.review={opinion:params.p_opinion,at:new Date().toISOString()};
+   else{
+    if(failAttachment&&params.p_photo){failAttachment=false;return reply({message:'Falha simulada no vínculo da foto. Pressione salvar para repetir.'},503);}
+    if(params.p_photo&&!blobs.has(params.p_photo))return reply({message:'Foto ainda não confirmada'},409);
+    Object.assign(row,{status:params.p_status,capture:params.p_capture,photo_path:params.p_photo,closed_at:params.p_status==='open'?null:new Date().toISOString()});
+    recipeRequests.set(params.p_request,true);
+   }
+   row.revision++;
+   return reply(row);
+  }
+
   if(table==='memberships')return reply([{id:'membership',organization_id:org,role_name:'Qualidade',all_units:true,organizations:{kind:'gao',active:true}}]);
   if(table==='member_permissions')return reply(['view','execute','manage','review','parameters'].map(permission=>({permission_code:'production.analyses.'+permission})));
   if(table==='units')return reply([{id:unit,name:'GAO LAVANDERIA'}]);
@@ -77,5 +121,5 @@ if(document.body.dataset.module==='sewing'){
   }
   return reply({message:'Operação fora da prévia.'},403);
  };
- mountAnalysis(document.getElementById('preview-analyses'),{launch:false,previewStyles:document.getElementById('analysis-style').textContent});
+ mountAnalysis(document.getElementById('preview-analyses'),{launch:false,recipeMount:recipeCatalog?mountRecipeR2:null,previewStyles:document.getElementById('analysis-style').textContent});
 }
