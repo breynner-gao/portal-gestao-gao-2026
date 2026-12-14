@@ -60,3 +60,16 @@ test('relatório contém gráfico, detalhamento, participação e totais com tex
   assert.match(renderSewingDailyReport(sewingDailyData([], date, sewingScore, personKey), date),
     /Nenhum lançamento para a data selecionada/);
 });
+
+test('painel de reparos usa o vínculo da Cleice e Ivone nas duas origens', async () => {
+ const {repairTeamRows}=await import('../quality-sewing-v1.mjs');
+ const names=new Map([['c','Cleice de Souza'],['i','Ivone Maria'],['x','Outra profissional']]);
+ const rows=[
+  {id:'c1',operator_id:'c',activity:'reparo'},
+  {id:'i1',operator_id:'i',activity:'REPARO'},
+  {id:'c2',operator_id:'c',activity:'chipagem'},
+  {id:'x1',operator_id:'x',activity:'reparo'},
+  {id:'missing',responsible:'Cleice',activity:'REPARO'}
+ ];
+ assert.deepEqual(repairTeamRows(rows,names).map(row=>row.id),['c1','i1']);
+});

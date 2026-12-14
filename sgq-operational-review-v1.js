@@ -93,7 +93,7 @@
   const render = () => {
     if (pages) return renderPreview();
     const host = document.getElementById('gao-operational-review-route');
-    if (!host || host.dataset.requested || !token()) return;
+    if (host?.dataset.module !== 'chemicals' || host.dataset.requested || !token()) return;
     host.dataset.requested = 'true';
     void openPanel(host, host.dataset.module);
   };

@@ -82,7 +82,7 @@
     document.body.classList.remove('gao-menu-collapsed');
     if(!menuStateRestored){
       menuStateRestored=true;
-      if(window.matchMedia('(max-width: 900px)').matches && document.getElementById('gao-operational-review-route')){
+      if(window.matchMedia('(max-width: 900px)').matches && (document.getElementById('gao-operational-review-route')||/^\/producao\/costura\/?$/.test(location.pathname))){
         document.body.classList.add('gao-mobile-menu-closed');
       }else{
         try{if(localStorage.getItem('gao-mobile-menu-state')==='closed')document.body.classList.add('gao-mobile-menu-closed')}catch{}
