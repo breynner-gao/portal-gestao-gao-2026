@@ -1,0 +1,22 @@
+.production-management {
+  max-width: 1100px;
+  margin: auto;
+  padding: clamp(14px, 3vw, 32px);
+  background: #142438;
+  color: #f1f6fb;
+  border-radius: 14px;
+  color-scheme: dark;
+}
+.production-management nav, .production-management .pm-links { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0 }
+.production-management :is(button, select, .pm-action) {
+  font:inherit; padding:9px 12px; border:1px solid #6387ac; border-radius:7px;
+  background:#1d3954; color:#f9fcff; max-width:100%;
+}
+.production-management button[aria-pressed="true"] { background:#a8d9ff; color:#13273d }
+.production-management article { margin-top:14px; background:#1b3047; padding:clamp(12px,2vw,24px); border-radius:10px }
+.production-management dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:14px }
+.production-management dt { font-weight:700; color:#bce3ff }
+.production-management dd { margin:5px 0 0; line-height:1.45 }
+.production-management a { color:#a8d9ff; display:inline-block }
+.production-management details { margin:8px 0; padding:10px 0; border-bottom:1px solid #44617b }
+.production-management :is(button,summary) { cursor:pointer }

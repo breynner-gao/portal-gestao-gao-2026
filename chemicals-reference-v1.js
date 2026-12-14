@@ -2,7 +2,7 @@
   'use strict';
 
   const ROUTE = '/quimicos/historico';
-  const META = 'R$ 0,120/kg';
+  const META = '10 centavos/kg triado CRM';
   let lastReference = '';
 
   function referenceFromTable(root) {

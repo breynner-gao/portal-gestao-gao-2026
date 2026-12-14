@@ -1,10 +1,11 @@
+import {bindGaoDispatch,buildDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=1';
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=5';
 import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=9';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
 import { purchaseReportStatuses, renderPurchaseReport, formatPurchasePaymentDays } from '/fabric-purchase-report-v1.mjs?v=6';
 import { openReport as openPurchaseReportWindow } from '/relave-report-export-v1.mjs?v=1';
 import {createFactionWorkflow} from '/fabric-faction-workflow-v1.mjs?v=22';
-import {createFactionDesk} from '/fabric-faction-portal-v1.mjs?v=2';
+import {createFactionDesk} from '/fabric-faction-portal-v1.mjs?v=3';
 import {createFabricWorkbookImport} from '/fabric-workbook-import-v1.mjs?v=1';
 import {buildPendingProductionCoverage,applyPendingProductionCoverage,compactDimensionKey} from '/linen-risk-rules-v150.mjs?v=230';
 import {createBuyingController} from '/linen-buying-controller-v1.mjs?v=12';
@@ -163,6 +164,14 @@ async function reload(){
  }
  state.factionOpeningLots=state.canViewInventory||state.canReserveFaction?
   await loadTable('fabric_faction_opening_lots','activated_at',false):[];
+ window.GAO_FACTION_CAN_SEND=state.canViewInventory&&state.canOperateFaction;
+ if(state.canViewInventory){
+  try{
+   const rows=await rpc('fabric_faction_dispatch_summary',{p_org:state.org});
+   window.GAO_FACTION_DISPATCH_SUMMARY=new Map(rows.map(row=>[row.reference,row]));
+  }catch{window.GAO_FACTION_DISPATCH_SUMMARY=null;}
+  window.dispatchEvent(new Event('gao-faction-dispatch-summary'));
+ }
  state.loaded=true;
 }
 async function reloadFactionReservations(){
@@ -1803,6 +1812,15 @@ function factionAvailableStock(){
   current+factionOpeningView()+lotsView+factionInventoryHistory();
 }
 const factionWorkflow=createFactionWorkflow({state,esc,n,br,liveBalances:()=>liveBalances('cut'),historicalBalances:()=>liveBalances('confirm'),factionOpeningInventory,fabricMatches,internalName,physicalFactionMeters,orderStats,demandView,factionDesk,factionAvailableStock,factionInventoryForm,render,run,rpc,reload,reloadReservations:reloadFactionReservations,uid,supplierOptionList,openFabricPurchaseDraft,submit,returnForm,syncOrderStatuses});
+function dispatchPrice(recipe){
+ const lots=state.lots.filter(lot=>fabricMatches(lot.fabric_id,recipe.fabric_id));
+ const meters=lots.reduce((sum,lot)=>sum+n(lot.quantity_received_m),0);
+ return meters>0 ? lots.reduce((sum,lot)=>sum+n(lot.quantity_received_m)*n(lot.effective_price_per_m),0)/meters : 0;
+}
+bindGaoDispatch({
+ state,rpc,reload,draw:render,
+ choices:()=>buildDispatchChoices(buying.model().rows,state.items,state.orders,dispatchPrice)
+});
 new MutationObserver(mount).observe(document.documentElement,{childList:true,subtree:true});
 setInterval(mount,900);
 })();

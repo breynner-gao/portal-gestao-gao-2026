@@ -1,3 +1,4 @@
+import './chemical-cost-audit-v1.js?v=1';
 import { costs, isoWeek, number } from './wash-recipe-rules.js?v=1';
 
 const rest = 'https://fquzuxdqvhecijjuxbmg.supabase.co/rest/v1/';
@@ -49,15 +50,23 @@ export function weeklyRows(archive, records) {
       liters:number(product.consumption_liters), cost:recordedCost(product)
     }));
     const weight = number(row.chemical_week_metrics?.[0]?.kg_crm ?? row.chemical_week_metrics?.kg_crm);
+    const unresolvedWeight = row.calendar_basis === 'ISO' && key === '2026-W49' && weight === 94.112;
     const inTonnes = row.calendar_basis === 'ISO' && crmInTonnes.get(key) === weight;
     weeks.set(key, {
       key, start:row.sunday, end:row.saturday, period:dateLabel(row.sunday)+' a '+dateLabel(row.saturday),
       iso:row.calendar_basis === 'ISO', source:row.calendar_basis === 'ISO' ? 'Lançamento ISO' : 'Lançamento legado',
       liters:completeSum(products.map(p => p.liters)), cost:completeSum(products.map(p => p.cost)),
-      weight:inTonnes ? Math.round(weight * 1000) : weight, sourceTonnes:inTonnes ? weight : null, products
+      weight:unresolvedWeight ? null : inTonnes ? Math.round(weight * 1000) : weight,
+      originalWeight:weight, originalUnit:unresolvedWeight ? null : inTonnes ? 't' : 'kg',
+      weightPending:unresolvedWeight ? '94,112 na fonte; unidade a conciliar' : null,
+      sourceVersion:row.id ?? null, sourceTonnes:inTonnes ? weight : null, products
     });
   }
-  return [...weeks.values()].sort((a,b) => a.key.localeCompare(b.key));
+  const rows = [...weeks.values()];
+  const isoRows = rows.filter(row => row.iso);
+  return rows.filter(row => row.iso || !isoRows.some(iso =>
+    row.start && row.end && row.start <= iso.end && row.end >= iso.start
+  )).sort((a,b) => a.key.localeCompare(b.key));
 }
 
 const dayMs = 86400000;
@@ -137,18 +146,17 @@ export function dayRows(week, recorded) {
 }
 
 export function summary(rows) {
-  const comparable = rows.filter(row => row.cost != null && row.weight > 0);
-  const weight = sum(comparable.map(row => row.weight));
+  const comparable = globalThis.GAOChemicalCost.summarize(rows);
   return {
     liters:sum(rows.map(row => row.liters).filter(x => x != null)),
     kg:sum(rows.map(row => row.kg).filter(x => x != null)),
     cost:sum(rows.map(row => row.cost).filter(x => x != null)),
     weight:sum(rows.map(row => row.weight).filter(x => x != null)),
-    rate:weight ? sum(comparable.map(row => row.cost))/weight : null,
+    rate:comparable.rate, chemistryMemory:comparable,
     costWeeks:rows.filter(row => row.cost != null).length,
     weightWeeks:rows.filter(row => row.weight != null).length,
     volumeWeeks:rows.filter(row => row.liters != null).length,
-    rateWeeks:comparable.length
+    rateWeeks:comparable.eligible
   };
 }
 
@@ -166,7 +174,7 @@ async function read(path, body) {
 
 async function readWeeks() {
   const query = new URLSearchParams({
-    select:'week_year,week_number,calendar_basis,sunday,saturday,organizations!inner(kind,active),chemical_week_metrics(kg_crm),chemical_consumptions(equipment,consumption_liters,price_per_liter,calculated_cost,chemical_products(name))',
+    select:'id,week_year,week_number,calendar_basis,sunday,saturday,organizations!inner(kind,active),chemical_week_metrics(kg_crm),chemical_consumptions(equipment,consumption_liters,price_per_liter,calculated_cost,chemical_products(name))',
     'organizations.kind':'eq.gao', 'organizations.active':'eq.true',
     deleted_at:'is.null', status:'eq.active', order:'sunday.asc,calendar_basis.asc'
   });
@@ -214,7 +222,7 @@ function chart(rows, active, metric, view) {
 function details(row) {
   const show = (x, unit) => print(qty,x,unit);
   return `<div class="cw-detail"><h3>${labelOf(row.key)} · ${esc(row.period)}</h3>
-    <p class="gao-muted">${esc(row.source)}${row.sourceTonnes == null ? '' : ' · CRM: '+new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(row.sourceTonnes)+' t × 1.000 = '+show(row.weight,' kg')+'. Conversão pela escala dos lançamentos.'}</p>
+    <p class="gao-muted">${esc(row.source)}${row.weightPending ? ' · '+esc(row.weightPending) : ''}${row.sourceTonnes == null ? '' : ' · CRM: '+new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(row.sourceTonnes)+' t × 1.000 = '+show(row.weight,' kg')+'. Conversão pela escala dos lançamentos.'}</p>
     ${row.products.length ? `<details><summary>Conferir consumo e custo por produto</summary>
     <div class="cw-scroll"><table class="gao-table"><thead><tr><th>Produto</th><th>Equipamento</th><th>Consumo</th><th>Custo</th></tr></thead>
     <tbody>${row.products.map(p => `<tr><td>${esc(p.label)}</td><td>${p.equipment}</td><td>${show(p.liters,' L')}</td><td>${print(brl,p.cost)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}</div>`;
@@ -251,7 +259,8 @@ async function mount(host) {
       card('Consumo '+(selected ? 'previsto' : 'registrado'),print(qty,total.liters,' L'),(selected ? 'Saneantes sólidos '+print(qty,total.kg,' kg') : 'Volume dos lançamentos')+coverage(total.volumeWeeks)),
       card(selected ? 'Custo químico previsto' : 'Custo químico registrado',print(brl,total.cost),(selected ? 'Dosagem × produção apontada' : 'Valor dos lançamentos com preço')+coverage(total.costWeeks)),
       card(selected ? 'Produção da receita' : 'Produção CRM',print(qty,total.weight,' kg'),(selected ? 'Peso apontado no programa' : 'Peso informado no CRM')+coverage(total.weightWeeks)),
-      card(selected ? 'Custo previsto por kg' : 'Custo químico por kg',print(rate,total.rate,'/kg'),'Custo ÷ peso dos mesmos períodos'+coverage(total.rateWeeks)),
+      card(selected ? 'Custo previsto por kg' : 'Custo químico por kg',total.rate == null ? 'Não apurado' : qty.format(total.rate * 100)+' centavos/kg',
+        'Custo ÷ peso dos mesmos períodos'+coverage(total.rateWeeks)+(selected ? '' : ' · Meta '+qty.format(GAOChemicalCost.target.reaisPerKg * 100)+' centavos/kg triado CRM')),
       ...(selected ? [card('Custo padrão da receita',print(rate,nominalCost?.perKg,'/kg'),nominalCost?.perLoad == null ? 'Dosagens e preços vigentes' : print(brl,nominalCost.perLoad,'/carga'))] : [])
     ];
     host.innerHTML = `<h2>Consumo e custo de químicos</h2>
@@ -271,7 +280,9 @@ async function mount(host) {
       ${state.view === 'week' ? 'Selecione uma semana para atualizar os cards e abrir os dias.' : ''}
       ${state.view === 'day' && !selected && dayWeek ? 'O consumo e o custo geral têm lançamento semanal. Os dias sem medição aparecem em branco.' : ''}
       ${selected ? 'Consumo e custo químico previstos a partir da produção apontada por receita.' : ''}
-      ${scope.some(row => row.sourceTonnes != null) ? 'O CRM das semanas 44 a 48 de 2026 usa a conversão de toneladas para kg no cálculo.' : ''}</p>
+      ${scope.some(row => row.sourceTonnes != null) ? 'O CRM das semanas 44 a 48 de 2026 usa a conversão de toneladas para kg no cálculo.' : ''}
+      ${scope.some(row => row.weightPending) ? 'ISO 49: unidade do apontamento em conciliação. Essa semana fica fora do custo por kg.' : ''}
+      Semanas ISO prevalecem sobre lançamentos legados com datas sobrepostas. Mês considera o fim da semana.</p>
       ${chart(rows,active?.key,state.metric,state.view)}
       ${active ? details(active) : ''}
       <div class="cw-recipes"><h3>Custo por receita de lavagem</h3>

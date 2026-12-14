@@ -95,6 +95,7 @@ export function sewingScore(row){
  const qty=row.quantity;
  if(qty==null||!Number.isFinite(Number(qty)))return [];
  const activity=row.source_row?historicalLabels[row.activity]:row.activity;
+ if(activity==='reparo'&&row.details?.repair_scoring==='pending')return [];
  if((activity==='reparo'||activity==='remodelagem')&&incompleteStatuses.includes(row.details?.status))return [];
  const repairGroup=row.details?.repair_group;
  const legacyCategory=/\bcapotes?\b/i.test(row.piece_type||'')?'Capote':'Geral';
@@ -317,13 +318,13 @@ export function repairTeamRows(rows,names){
  return rows.filter(row=>ids.has(row.operator_id)&&(row.activity==='reparo'||historicalLabels[row.activity]==='reparo'));
 }
 
-export async function mountSewing(host,api,{repairsOnly=false}={}){
- host.innerHTML='<style>'+activityStyles+'.sew-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin:12px 0}.sew-grid label,.sew-grid [data-piece-quantity]{display:grid;gap:5px;align-content:start}#q142 .sew [data-piece-quantity] [hidden]{display:none}.sew-grid input,.sew-grid select{min-width:0;width:100%;padding:8px}.sew-table{overflow:auto}.sew-repair-lines{grid-column:1/-1;min-width:0}.sew-repair-lines table{min-width:530px}.sew-repair-lines td:nth-child(3){width:100px}.sew-repair-lines [data-add-repair]{margin-top:10px}.sew-table table{width:100%;border-collapse:collapse}.sew-table th,.sew-table td{text-align:left;padding:8px;border-bottom:1px solid #b8c8d7}#q142 .sew details{padding:8px 0;border-bottom:1px solid #b8c8d7}#q142 .sew output{display:block;padding:8px}.sew-production{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:12px 0}.sew-production article{background:#192632;border:1px solid #40566e;border-radius:12px;padding:14px;color:#eef4ff}.sew-production h3{margin:0 0 10px;color:#eef4ff}.sew-production ul{list-style:none;margin:0;padding:0}.sew-production li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid #304054}.sew-production strong{color:#8ed5fa}.sew-share{display:grid;text-align:right;gap:3px}.sew-share small{color:#c0dbef;white-space:nowrap}.sew-share-note{color:#aec2d8}.sew-total{display:grid;gap:3px;margin:0 0 12px}.sew-total strong{font-size:1.5em}.sew-total small{color:#aec2d8}.sew-tv{width:min(96vw,1500px);max-width:none;max-height:96vh;padding:24px;border:1px solid #40566e;border-radius:14px;background:#111820;color:#eef4ff;font-size:clamp(16px,1.6vw,28px);overflow:auto}.sew-tv:fullscreen{width:100%;height:100%;max-height:none}.sew-tv::backdrop{background:#000b}.sew-tv header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;background:transparent;border:0}.sew-tv h2{color:#eef4ff;margin:0}.sew-tv button{background:#192632;color:#eef4ff}.sew-chart{border:1px solid #40566e;border-radius:12px;padding:14px;margin:12px 0}.sew-chart h3{color:#eef4ff;margin-top:0}.sew-chart-legend{display:flex;gap:16px;flex-wrap:wrap}.sew-chart-legend span:first-child{color:#8ed5fa}.sew-chart-legend span:nth-child(2){color:#ffc078}.sew-chart-scroll{overflow-x:auto}.sew-column-chart{display:grid;grid-template-columns:repeat(var(--periods),minmax(0,1fr));position:relative;--plot-height:clamp(145px,24vh,235px)}.sew-column-chart button{display:grid;grid-template-rows:var(--plot-height) auto auto;align-content:start;gap:4px;padding:0 4px 8px;background:transparent;color:#eef4ff;border:0;border-radius:0;min-width:0;overflow-wrap:anywhere}.sew-column-chart button:hover,.sew-column-chart button:focus-visible,.sew-column-chart button[aria-pressed=true]{background:#253746;outline:1px solid #8ed5fa;outline-offset:-1px}.sew-column-plot{display:flex;align-items:end;justify-content:center;border-bottom:1px solid #40566e}.sew-column{display:block;width:68%;max-width:72px;border-radius:4px 4px 0 0;background:#5bacec}.sew-trend{position:absolute;top:0;left:0;width:100%;height:var(--plot-height);pointer-events:none;z-index:1;overflow:hidden}.sew-professional-chart{--plot-height:140px}.sew-professional-period{display:grid;grid-template-rows:var(--plot-height) auto auto;gap:4px;text-align:center;font-size:.82rem;overflow-wrap:anywhere}.sew-projected{color:#ffc078}.sew-chart h4{color:#eef4ff}</style><div class="q142-card sew">'+(repairsOnly?'<h1>Costura de reparo</h1><p>Cleice e Ivone · lançamentos do Portal e histórico vinculado da planilha</p>':'<a href="/#qualidade">← Qualidade</a><h1>Costura</h1>')+'<p role="status">Verificando acesso…</p></div>';
+export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
+ host.innerHTML='<style>'+activityStyles+'.sew-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin:12px 0}.sew-grid [hidden]{display:none!important}.sew-grid label,.sew-grid [data-piece-quantity]{display:grid;gap:5px;align-content:start}#q142 .sew [data-piece-quantity] [hidden]{display:none}.sew-grid input,.sew-grid select{min-width:0;width:100%;padding:8px}.sew-table{overflow:auto}.sew-repair-lines{grid-column:1/-1;min-width:0}.sew-repair-lines table{min-width:530px}.sew-repair-lines td:nth-child(3){width:100px}.sew-repair-lines [data-add-repair]{margin-top:10px}.sew-table table{width:100%;border-collapse:collapse}.sew-table th,.sew-table td{text-align:left;padding:8px;border-bottom:1px solid #b8c8d7}#q142 .sew details{padding:8px 0;border-bottom:1px solid #b8c8d7}#q142 .sew output{display:block;padding:8px}.sew-production{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:12px 0}.sew-production article{background:#192632;border:1px solid #40566e;border-radius:12px;padding:14px;color:#eef4ff}.sew-production h3{margin:0 0 10px;color:#eef4ff}.sew-production ul{list-style:none;margin:0;padding:0}.sew-production li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid #304054}.sew-production strong{color:#8ed5fa}.sew-share{display:grid;text-align:right;gap:3px}.sew-share small{color:#c0dbef;white-space:nowrap}.sew-share-note{color:#aec2d8}.sew-total{display:grid;gap:3px;margin:0 0 12px}.sew-total strong{font-size:1.5em}.sew-total small{color:#aec2d8}.sew-tv{width:min(96vw,1500px);max-width:none;max-height:96vh;padding:24px;border:1px solid #40566e;border-radius:14px;background:#111820;color:#eef4ff;font-size:clamp(16px,1.6vw,28px);overflow:auto}.sew-tv:fullscreen{width:100%;height:100%;max-height:none}.sew-tv::backdrop{background:#000b}.sew-tv header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;background:transparent;border:0}.sew-tv h2{color:#eef4ff;margin:0}.sew-tv button{background:#192632;color:#eef4ff}.sew-chart{border:1px solid #40566e;border-radius:12px;padding:14px;margin:12px 0}.sew-chart h3{color:#eef4ff;margin-top:0}.sew-chart-legend{display:flex;gap:16px;flex-wrap:wrap}.sew-chart-legend span:first-child{color:#8ed5fa}.sew-chart-legend span:nth-child(2){color:#ffc078}.sew-chart-scroll{overflow-x:auto}.sew-column-chart{display:grid;grid-template-columns:repeat(var(--periods),minmax(0,1fr));position:relative;--plot-height:clamp(145px,24vh,235px)}.sew-column-chart button{display:grid;grid-template-rows:var(--plot-height) auto auto;align-content:start;gap:4px;padding:0 4px 8px;background:transparent;color:#eef4ff;border:0;border-radius:0;min-width:0;overflow-wrap:anywhere}.sew-column-chart button:hover,.sew-column-chart button:focus-visible,.sew-column-chart button[aria-pressed=true]{background:#253746;outline:1px solid #8ed5fa;outline-offset:-1px}.sew-column-plot{display:flex;align-items:end;justify-content:center;border-bottom:1px solid #40566e}.sew-column{display:block;width:68%;max-width:72px;border-radius:4px 4px 0 0;background:#5bacec}.sew-trend{position:absolute;top:0;left:0;width:100%;height:var(--plot-height);pointer-events:none;z-index:1;overflow:hidden}.sew-professional-chart{--plot-height:140px}.sew-professional-period{display:grid;grid-template-rows:var(--plot-height) auto auto;gap:4px;text-align:center;font-size:.82rem;overflow-wrap:anywhere}.sew-projected{color:#ffc078}.sew-chart h4{color:#eef4ff}</style><div class="q142-card sew">'+(repairsOnly?'<h1>Costura de reparo</h1><p>Cleice e Ivone · lançamentos do Portal e histórico vinculado da planilha</p>':'<a href="/#qualidade">← Qualidade</a><h1>Costura</h1>')+'<p role="status">Verificando acesso…</p></div>';
  const root=host.querySelector('.sew'), message=root.querySelector('[role=status]');
  try{
   await window.GAO_AUTH_READY;
   const access=await api('rpc/quality_sewing_access');
-  if(repairsOnly?!access.manage:!access.write&&!access.manage){message.textContent='Acesso à Costura não concedido.';return;}
+  if(!access.write&&!access.manage){message.textContent='Acesso à Costura não concedido.';return;}
   const session=await window.GAO_AUTH_READY;
   const user=(window.GAO_AUTH_SESSION||session).user;
   const names=new Map();
@@ -333,8 +334,10 @@ export async function mountSewing(host,api,{repairsOnly=false}={}){
   };
   await refreshNames();
   const identity=names.get(user.id)||'Usuário conectado';
-  if(repairsOnly)root.insertAdjacentHTML('beforeend','<section data-content></section>');
-  else root.insertAdjacentHTML('beforeend','<div class="q142-tabs">'+(access.write?'<button type="button" data-entry>Lançar serviço</button>':'')+'<a href="/producao/gestao-enxoval?tela=costura">Ordens de recuperação de enxoval</a><button type="button" data-panel>'+(access.manage?'Painel da Costura':'Meus lançamentos')+'</button>'+(access.manage?'<button type="button" data-daily-report>Relatório diário</button><button type="button" data-tv>Modo TV</button>':'')+'</div><section data-content></section>');
+  root.insertAdjacentHTML('beforeend','<nav class="q142-tabs" aria-label="Costura">'+
+   (access.write?'<button type="button" data-repair-entry>Lançar reparo</button><button type="button" data-entry>Outras atividades</button><button type="button" data-mine>Meus lançamentos</button>':'')+
+   (access.manage?'<button type="button" data-panel>Painel</button><button type="button" data-daily-report>Relatório diário</button><button type="button" data-tv>Modo TV</button>':'')+
+   '</nav><section data-content></section>');
   const content=root.querySelector('[data-content]');
   message.textContent='';
   const labelCurrent=r=>({...r,responsible:names.get(r.operator_id)||(r.operator_id===user.id?identity:'Profissional não identificado'),label:activities[r.activity]||r.activity});
@@ -343,12 +346,12 @@ export async function mountSewing(host,api,{repairsOnly=false}={}){
    await refreshNames();
    return rows.map(labelCurrent);
   }));
-  async function loadPanelRows(from, through) {
+  async function loadPanelRows(from, through, {mine=false, repairs=repairsOnly}={}){
    const filter=from?'&service_date=gte.'+encodeURIComponent(from)+'&service_date=lte.'+encodeURIComponent(through):'';
    const [current,history,links]=await Promise.all([
-    pages(api,'quality_sewing_entries','service_date.desc,id.asc',filter+(repairsOnly?'&activity=eq.reparo':'')),
-    access.manage?pages(api,'quality_sewing_history','service_date.desc,source_row.asc',filter+(repairsOnly?'&activity=eq.REPARO':'')):[],
-    access.manage?pages(api,'quality_sewing_history_operator_links','imported_name.asc'):[]
+    pages(api,'quality_sewing_entries','service_date.desc,id.asc',filter+(repairs?'&activity=eq.reparo':'')+(mine?'&operator_id=eq.'+encodeURIComponent(user.id):'')),
+    access.manage&&!mine?pages(api,'quality_sewing_history','service_date.desc,source_row.asc',filter+(repairs?'&activity=eq.REPARO':'')):[],
+    access.manage&&!mine?pages(api,'quality_sewing_history_operator_links','imported_name.asc'):[]
    ]);
    await refreshNames();
    const importedOperators=new Map(links.map(link=>[link.imported_name,link.operator_id]));
@@ -366,7 +369,8 @@ export async function mountSewing(host,api,{repairsOnly=false}={}){
     if(version===screen)renderPanel(content,repairsOnly?repairTeamRows(rows,names):rows,access.manage,{repairsOnly});
    }catch{if(version===screen)content.textContent=repairsOnly?'Não foi possível carregar os reparos. Atualize a página para tentar novamente.':'Não foi possível carregar os lançamentos. Clique no painel para tentar novamente.';}
   };
-  if(repairsOnly){await panel();return;}
+
+  const persist=(id,record)=>api('quality_sewing_entries','on_conflict=id',{method:'POST',prefer:'resolution=ignore-duplicates,return=minimal',body:{id,...record}});
   const dailyReport=()=>{
    ++screen;
    content.innerHTML='<h2>Relatório diário da Costura</h2><form class="sew-grid">'+
@@ -389,7 +393,7 @@ export async function mountSewing(host,api,{repairsOnly=false}={}){
     status.textContent='Carregando lançamentos da data selecionada…';
     try{
      const from=productionPeriods(day,'Semana ISO')[0].key;
-     const rows=await loadPanelRows(from,day);
+     const rows=await loadPanelRows(from,day,{repairs:false});
      const data=sewingDailyData(rows,day,sewingScore,operatorKey);
      const charts=['Dia','Semana ISO'].map(scale=>professionalCharts(rows,scale,day,{report:true})).join('');
      const logo=getComputedStyle(document.documentElement).getPropertyValue('--liquid-logo')
@@ -529,15 +533,80 @@ export async function mountSewing(host,api,{repairsOnly=false}={}){
      const payload=JSON.stringify(body);
      if(previousPayload&&previousPayload!==payload)id=crypto.randomUUID();
      previousPayload=payload;
-     await api('quality_sewing_entries','on_conflict=id',{method:'POST',prefer:'resolution=ignore-duplicates,return=minimal',body:{id,...body}});
+     await persist(id,body);
      id=crypto.randomUUID();previousPayload=undefined;form.reset();activityField.value="";form.elements.service_date.value=dateNow();detail.replaceChildren();updatePreview();feedback.textContent='';dialog.close();entryFeedback.textContent='Lançamento salvo.';
     }catch{feedback.textContent='Não foi possível confirmar o lançamento. Tente salvar novamente.';}
     finally{submit.disabled=false;closeEntry.disabled=false;}
    };
   };
   root.querySelector('[data-entry]')?.addEventListener('click',entry);
-  root.querySelector('[data-panel]').addEventListener('click',panel);
+  root.querySelector('[data-panel]')?.addEventListener('click',panel);
   root.querySelector('[data-daily-report]')?.addEventListener('click',dailyReport);
-  if(access.write)entry();else await panel();
+  root.querySelector('[data-mine]')?.addEventListener('click',async ()=>{
+   const version=++screen;
+   content.textContent='Carregando seus lançamentos…';
+   try {
+    const rows=await loadPanelRows(null,null,{mine:true,repairs:false});
+    if(version===screen)renderPanel(content,rows,false);
+   }catch{if(version===screen)content.textContent='Não foi possível carregar seus lançamentos.';}
+  });
+  const quickEntry=()=>{
+   ++screen;
+   content.innerHTML='<h2>Lançar reparo</h2><p><strong>'+escape(identity)+'</strong> · <time data-sew-today>'+escape(dateNow().split('-').reverse().join('/'))+'</time></p>'+
+    '<form class="sew-grid" data-quick-repair>'+
+    '<label>Peça<input name="piece_type" list="sew-quick-pieces" maxlength="160" required></label>'+
+    '<datalist id="sew-quick-pieces">'+options(['Campo','Privativo','Capote','Lençol','Fronha','Toalha'])+'</datalist>'+
+    select('service','Serviço principal',repairServices)+
+    '<label>Quantidade<input name="quantity" type="number" min="1" max="2147483647" step="1" inputmode="numeric" required></label>'+
+    '<label data-sew-other hidden>Qual serviço?<input name="other" maxlength="160"></label>'+
+    '<details style="grid-column:1/-1"><summary>Data, defeito, lote, cliente ou retrabalho</summary><div class="sew-grid">'+
+    input('service_date','Data do serviço','date',true)+select('defect','Defeito observado',reason,false)+
+    input('lot','Lote ou referência')+input('customer','Cliente ou origem')+input('notes','Observações')+
+    '<label><input type="checkbox" name="rework"> É retorno de reparo</label>'+
+    '<div data-sew-return hidden>'+input('previous','Referência do reparo anterior')+input('return_reason','Motivo do retorno')+'</div></div></details>'+
+    '<div><button type="submit" class="q142-btn q142-primary">Registrar reparo</button><p role="status"></p></div></form>';
+   const form=content.querySelector('form'), submit=form.querySelector('[type=submit]'), feedback=form.querySelector('[role=status]');
+   const f=form.elements;
+   f.service_date.value=f.service_date.max=dateNow();
+   const sync=()=>{
+    form.querySelector('[data-sew-other]').hidden=f.service.value!=='Outro';
+    f.other.required=f.service.value==='Outro';
+    form.querySelector('[data-sew-return]').hidden=!f.rework.checked;
+    f.previous.required=f.return_reason.required=f.rework.checked;
+   };
+   form.oninput=sync;
+   sync();
+   let lastPayload, key;
+   form.onsubmit=async event=>{
+    event.preventDefault();
+    if(submit.disabled)return;
+    const qty=Number(f.quantity.value);
+    if(!Number.isInteger(qty)||qty<1||!f.piece_type.value.trim()||
+       (f.other.required&&!f.other.value.trim())||
+       (f.rework.checked&&(!f.previous.value.trim()||!f.return_reason.value.trim()))){
+     feedback.textContent='Confira a peça, o serviço, a quantidade e a referência quando houver retorno.';
+     return;
+    }
+    const record={
+     service_date:f.service_date.value,activity:'reparo',piece_type:f.piece_type.value.trim(),quantity:qty,
+     lot:f.lot.value.trim()||null,customer:f.customer.value.trim()||null,
+     details:{repairs:[{service:f.service.value,defect:f.defect.value||null,quantity:qty}],
+      status:'Aguardando conferência',repair_scoring:'pending',notes:f.notes.value.trim(),
+      ...(f.other.required?{other_service:f.other.value.trim()}:{}),
+      ...(f.rework.checked?{previous:f.previous.value.trim(),return_reason:f.return_reason.value.trim()}:{})}
+    };
+    const payload=JSON.stringify(record);
+    if(lastPayload!==payload){lastPayload=payload;key=crypto.randomUUID();}
+    submit.disabled=true;
+    try{
+     await persist(key,record);
+     form.reset();f.service_date.value=dateNow();sync();lastPayload=null;
+     feedback.textContent='Reparo registrado · '+number(qty)+' pç informadas. Pontuação a conferir.';
+    }catch{feedback.textContent='Não foi possível confirmar. O preenchimento foi mantido para reenvio.';}
+    finally{submit.disabled=false;}
+   };
+  };
+  root.querySelector('[data-repair-entry]')?.addEventListener('click',quickEntry);
+  if(access.write&&(launch||!access.manage))quickEntry();else await panel();
  }catch{message.textContent='Não foi possível abrir a Costura. Atualize a página para tentar novamente.';}
 }

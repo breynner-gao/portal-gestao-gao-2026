@@ -2,9 +2,9 @@ import {readDanfe,validInvoiceKey} from './linen-danfe-import-v1.mjs?v=2';
 import {applyIdealReferences, idealReferenceKey, listMovementItems} from './linen-risk-rules-v150.mjs?v=230';
 import {directionLabel, filterTransferHistory, localTimestamp, transferWorkbook} from './linen-operations-history-v1.mjs?v=2';
 
-import {views,newFilters,movementRows,invoiceFromXml} from './linen-management-views-v1.mjs?v=5';
+import {views,newFilters,movementRows,invoiceFromXml} from './linen-management-views-v1.mjs?v=6';
 import {productivityView, productivityRecords, shiftDate} from './linen-productivity-v1.mjs?v=1';
-import {workflowView,bindEvaluationProductPickers} from './linen-management-workflow-v1.mjs?v=5';
+import {workflowView,bindEvaluationProductPickers} from './linen-management-workflow-v1.mjs?v=6';
 
 const HOST='gao-linen-operations';
 const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
@@ -22,7 +22,7 @@ function mount(host) {
   let snapshot, proposals=[], requests=[], events=[], balances=[], weeklyStock=new Map(), workflow={}, draft, invoiceRead=0;
   const choices=new Map(), outstanding=new Map(), workflowIds=new Map();
   let loading=true, saving=false, message='', failed=false, sewingOnly=false;
-  let filters=newFilters();
+  let filters=newFilters(), historyRequest='';
   let reportDate=localTimestamp(new Date()).slice(0,10);
 
   async function api(path, body, prefer) {
@@ -180,15 +180,15 @@ function mount(host) {
     const people=new Map(events.map(e=>[e.responsible_id,e.responsible]));
     const options=(items,selected)=>'<option value="">Todos</option>'+[...items].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR')).map(([value,label])=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label)+'</option>').join('');
     let shown=[],error='';
-    try{shown=filterTransferHistory(events,filters);}catch(reason){error=reason.message;}
+    try{shown=filterTransferHistory(historyRequest ? events.filter(event=>event.request_id===historyRequest) : events,filters);}catch(reason){error=reason.message;}
     const selectors='<label>Produto<select name="product">'+options(products,filters.product)+'</select></label><label>Sentido<select name="direction">'+options(new Map([['return',directionLabel('return')],['supply',directionLabel('supply')]]),filters.direction)+'</select></label><label>De<input name="start" type="date" value="'+esc(filters.start)+'"></label><label>Até<input name="end" type="date" value="'+esc(filters.end)+'"></label><label>Responsável<select name="responsible">'+options(people,filters.responsible)+'</select></label>';
     const records=shown.length?'<div class="leo-scroll leo-history"><table><thead><tr><th>Data e hora</th><th>Produto</th><th>Sentido</th><th>Quantidade</th><th>Responsável</th><th>Saldo restante</th><th>Referência</th></tr></thead><tbody>'+shown.map(event=>'<tr><td>'+esc(localTimestamp(event.occurred_at))+'</td><td>'+esc(event.request.product_name)+'</td><td>'+directionLabel(event.request.direction)+'</td><td>'+(Number(event.quantity)===0?'0 · Não movimentado':qty(event.quantity))+'</td><td>'+esc(event.responsible)+'</td><td>'+qty(event.remaining)+'</td><td>'+esc(event.id)+'</td></tr>').join('')+'</tbody></table></div>':'<p>'+(error?esc(error):'Nenhum registro de movimentação confirmado neste recorte.')+'</p>';
-    return {shown,labels:{product:products.get(filters.product),responsible:people.get(filters.responsible)},html:'<section class="gao-card"><h2>Histórico de movimentações</h2><form data-leo-filters>'+selectors+'<button type="submit">Filtrar</button><button type="button" data-leo-clear>Limpar filtros</button><button type="button" data-leo-export '+(!shown.length?'disabled':'')+'>Exportar Excel</button></form>'+records+'</section>'};
+    return {shown,labels:{product:products.get(filters.product),responsible:people.get(filters.responsible)},html:'<section class="gao-card"><h2>Histórico de movimentações</h2>'+(historyRequest?'<p>Solicitação '+esc(historyRequest)+'</p>':'')+'<form data-leo-filters>'+selectors+'<button type="submit">Filtrar</button><button type="button" data-leo-clear>Limpar filtros</button><button type="button" data-leo-export '+(!shown.length?'disabled':'')+'>Exportar Excel</button></form>'+records+'</section>'};
   }
 
   function go(target){
     if(saving||loading)return;
-    page=target; message='';workflow={};
+    page=target; message='';workflow={};historyRequest='';
     if(native){
       const url=new URL(location.href);
       if(page==='painel')url.searchParams.delete('tela');else url.searchParams.set('tela',page);
@@ -299,14 +299,16 @@ function mount(host) {
     host.querySelectorAll('[data-leo-save]').forEach(button=>button.onclick=()=>saveChoices([rows[Number(button.dataset.leoSave)]]));
     host.querySelector('[data-leo-list]')?.addEventListener('click',()=>saveChoices(rows.filter(row=>choices.get(transferKey(row))?.decision)));
     host.querySelectorAll('[data-leo-history]').forEach(button=>button.onclick=()=>{
-      filters={...newFilters(),product:rows[Number(button.dataset.leoHistory)].product_key};
+      const row=rows[Number(button.dataset.leoHistory)];
+      historyRequest=row.id;
+      filters={...newFilters(),product:row.product_key};
       if(native&&page!=='pendencias'){page='pendencias';const url=new URL(location.href);url.searchParams.set('tela',page);historyReplace(url);}
       render();host.querySelector('[data-leo-filters]')?.scrollIntoView({block:'start'});
     });
     host.querySelector('[data-leo-filters]')?.addEventListener('submit',event=>{
-      event.preventDefault();filters=Object.fromEntries(new FormData(event.currentTarget));render();
+      event.preventDefault();historyRequest='';filters=Object.fromEntries(new FormData(event.currentTarget));render();
     });
-    host.querySelector('[data-leo-clear]')?.addEventListener('click',()=>{filters=newFilters();render();});
+    host.querySelector('[data-leo-clear]')?.addEventListener('click',()=>{historyRequest='';filters=newFilters();render();});
     host.querySelector('[data-leo-export]')?.addEventListener('click',()=>{
       try{
         if(!window.XLSX)throw Error('O gerador de Excel ainda não está disponível.');

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AUDIT = "auditoria-quimicos-20261211/"
 MANIFEST = "manifesto-pacote-sgq-20261213.json"
 CHECKSUM = "1fa3f3dd0feb140f8eaa92b984103f1e936b4fb8629ab988e7543d14eaddccfa"
+CONSOLIDATED_CHECKSUM = "12b3ea53346651017aa8373c9fc92d1336c70b4e10d074ecb797a4d6f57e6d2a"
 FRAME_POLICY = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
     "img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
@@ -48,22 +49,34 @@ def norm(value):
 
 
 def read_package(path):
-    require(sha256(path.read_bytes()).hexdigest() == CHECKSUM, "SHA-256 do ZIP divergente")
+    actual = sha256(path.read_bytes()).hexdigest()
+    require(actual in {CHECKSUM, CONSOLIDATED_CHECKSUM}, "SHA-256 do ZIP divergente")
+    consolidated = actual == CONSOLIDATED_CHECKSUM
+    manifest_name = "MANIFESTO.json" if consolidated else MANIFEST
+    count = 146 if consolidated else 81
+
     with ZipFile(path) as archive:
         names = archive.namelist()
-        require(len(names) == len(set(names)) == 81, "Esperados 81 arquivos diferentes")
+        require(len(names) == len(set(names)) == count, f"Esperados {count} arquivos diferentes")
         for name in names:
             member = PurePosixPath(name)
             require(not member.is_absolute() and ".." not in member.parts, "Caminho inválido no ZIP")
         files = {name: archive.read(name) for name in names}
-    manifest = json.loads(files[MANIFEST])
+    manifest = json.loads(files[manifest_name])
     covered = set()
     for item in manifest["arquivos"]:
-        name = item["nome"]
+        name = item["arquivo" if consolidated else "nome"]
         content = files[name]
         require(len(content) == item["bytes"] and sha256(content).hexdigest() == item["sha256"], f"Arquivo divergente: {name}")
         covered.add(name)
-    require(covered == set(files) - {MANIFEST}, "Manifesto incompleto")
+    require(covered == set(files) - {manifest_name}, "Manifesto incompleto")
+    if consolidated:
+        comparison = json.loads(files["conferencia-semanal-dosagens-20261214/comparacao-semanal.json"])
+        machines = comparison["extratoras"]
+        require(machines["receitas_conferidas"] == 101 and machines["doses_conferidas"] == 556
+                and not machines["mudancas_formula"] and not machines["mudancas_precos_densidade"],
+                "Conferência LavNet não conciliada")
+        require(comparison["tunel"]["status"] == "Não conferido", "Situação da conferência do túnel divergente")
     return files
 
 
@@ -225,6 +238,51 @@ def adapt_chemicals(source, tunnel):
         """$('rEFormulaAll').querySelectorAll('[data-ef]').forEach(b=>{b.setAttribute('aria-expanded','false');b.onclick=()=>openInlineFormula('e',FORMULAS_EXTRATORAS.receitas.find(x=>x.id===b.dataset.ef),b)});"""
     )
     source = source.replace("Clique na receita para ver os produtos acima.", "Clique na receita para abrir a composição logo abaixo.")
+    canonical_cost = (ROOT / "chemical-cost-audit-v1.js").read_text()
+    source = replace_once(source, "const targetKg=0.10,", canonical_cost + "\nconst targetKg=GAOChemicalCost.target.reaisPerKg,")
+    source = replace_once(source, "const costTunnel=ws=>", "const roundedTunnel=ws=>")
+    source = replace_once(source, "const preCostEquipment=equipment;", """const costTunnel=ws=>{
+     if(!ws.length||roundedTunnel(ws)==null)return null;
+     const channels=costReference(ws);
+     if(channels.some(r=>r.custo_calculado_referencia==null||!Number.isFinite(Number(r.custo_calculado_referencia))))return null;
+     return sum(channels,'custo_calculado_referencia');
+    };
+    const eligibleCostRows=ws=>DATA.weekly.filter(r=>ws.includes(r.semana_inicio)).map(r=>{
+     const tunnel=costTunnel([r.semana_inicio]),extractors=r.extratora_simulacao_precos_vision;
+     return {week:r.semana_inicio,tunnel,extractors,weight:r.kg_triado_crm,
+      cost:tunnel!=null&&r.extratora_registros_arquivo>0&&Number.isFinite(extractors)?tunnel+extractors:null};
+    });
+    const preCostEquipment=equipment;""")
+    source = replace_once(source,
+        "const requested=state.weeks,cws=requested.filter(w=>costTunnel([w])!=null),weekly=DATA.weekly.filter(r=>cws.includes(r.semana_inicio)),crm=sum(weekly,'kg_triado_crm'),t=costTunnel(cws),e=equipment('e',cws),cost=Math.round((t+e.cost)*100)/100,rate=crm?cost/crm:null,budget=Math.round(crm*targetKg*100)/100,gap=Math.round((cost-budget)*100)/100,hasCost=cws.length>0&&crm>0;",
+        """const requested=state.weeks,costRows=eligibleCostRows(requested),
+        weekly=costRows.filter(row=>GAOChemicalCost.summarize([row]).eligible),cws=weekly.map(row=>row.week),
+        totals=GAOChemicalCost.summarize(costRows),crm=totals.kg,e=equipment('e',cws),cost=totals.cost,
+        rate=totals.rate,budget=totals.limit,gap=totals.deviation,hasCost=totals.eligible>0;""")
+    source = replace_once(source,
+        "weekly.map(r=>({week:r.semana_inicio,t:costTunnel([r.semana_inicio])/r.kg_triado_crm*100,e:r.extratora_simulacao_precos_vision/r.kg_triado_crm*100}))",
+        "weekly.map(row=>{const data=GAOChemicalCost.summarize([row]);return {week:row.week,t:data.tunnel*100,e:data.extractors*100}})")
+    source = replace_once(source, "return state.weeks.filter(w=>costTunnel([w])!=null)",
+                          "return eligibleCostRows(state.weeks).filter(row=>GAOChemicalCost.summarize([row]).eligible).map(row=>row.week)")
+    source = replace_once(source, "const y=base-10/max*height", "const y=base-targetKg*100/max*height")
+    source = replace_once(source, "META 10 c/kg", "META ${fmt(targetKg*100)} centavos/kg")
+    source = replace_once(source, " const ds=DATA.weightAuditDaily.filter(d=>requested.includes(d.semana_inicio))", """ let memo=$('dAuditCostMemory');
+ if(!memo){
+  memo=document.createElement('details');memo.id='dAuditCostMemory';memo.className='d-panel';
+  $('dCostGraph').closest('article').append(memo);
+ }
+ memo.innerHTML='<summary>Conferir cálculo do custo e cobertura</summary><p>Referência Vision/SGQ e triagem CRM. Geral = soma dos custos das duas fontes ÷ soma dos kg CRM das semanas elegíveis. Meta = kg CRM × tarifa aprovada. A vigência inicial histórica da meta não foi informada.</p><div id="dAuditCostNumbers"></div><button type="button" id="dAuditCostExport">Exportar memória em CSV</button>';
+ const components=costRows.map(row=>{const one=GAOChemicalCost.summarize([row]);return [row.week,row.tunnel,row.extractors,row.weight,one.cost,one.rate,one.limit,one.deviation,one.eligible?'Elegível':row.cost==null?'Sem custo completo':'Sem peso CRM positivo'];});
+ components.push(['TOTAL',hasCost?totals.tunnel*crm:null,hasCost?totals.extractors*crm:null,crm,cost,rate,budget,gap,totals.eligible+' de '+costRows.length+' semanas']);
+ table('dAuditCostNumbers',['Início ISO','Túnel (R$)','Extratoras (R$)','Triado CRM (kg)','Custo elegível (R$)','Centavos/kg','Limite (R$)','Desvio (R$)','Cobertura'],components.map(row=>row.map((value,index)=>value==null?'Não apurado':typeof value==='number'?fmt(index===5?value*100:value,2):value)));
+ $('dAuditCostExport').onclick=()=>{
+  const header=['inicio_iso','tunel_R$','extratoras_R$','triado_CRM_kg','custo_elegivel_R$','taxa_R$_kg','limite_R$','desvio_R$','cobertura'];
+  const csv=[header,...components].map(row=>row.join(';')).join(String.fromCharCode(10));
+  const url=URL.createObjectURL(new Blob([String.fromCharCode(65279),csv],{type:'text/csv;charset=utf-8'}));
+  const anchor=document.createElement('a');anchor.href=url;anchor.download='quimicos-memoria-do-custo.csv';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ const ds=DATA.weightAuditDaily.filter(d=>requested.includes(d.semana_inicio))""")
+    source = replace_once(source, 'id="dAuditCostNumbers"></div>', 'class="d-table-scroll"><table id="dAuditCostNumbers"></table></div>')
     invalid_loads = (ROOT / "dev/chemical-unmatched-loads.js").read_text()
     inline_recipe = (ROOT / "dev/chemical-inline-recipe.js").read_text()
     source = replace_once(source, "renderFormulaCompare();renderRecipeHub();\n\n})();",
@@ -271,6 +329,13 @@ def make_frames(files):
     chemicals = text(files[AUDIT + "auditoria-e-proposta.html"])
     sewing = text(files[AUDIT + "costura-proposta.html"])
     tunnel = check_data(files, chemicals, sewing)
+    if "MANIFESTO.json" in files:
+        chemicals = chemicals.replace("Cadastro coletado em 13/12/2026 · ml/kg",
+                                    "Cadastro coletado em 13/12/2026 · não reconferido em 14/12 · ml/kg")
+        chemicals = chemicals.replace("101 fórmulas consultadas em 13/12/2026 nas seis extratoras",
+                                    "101 fórmulas e 556 dosificações reconferidas em 14/12/2026 no LavNet, sem mudanças desde 13/12")
+        chemicals = chemicals.replace("FÓRMULAS CADASTRADAS · 13/12/2026",
+                                    "TÚNEL · 13/12/2026 | EXTRATORAS · CONFERÊNCIA 14/12/2026")
     return dict(chemicals=offline_frame(adapt_chemicals(chemicals, tunnel), files),
                 sewing=offline_frame(adapt_sewing(sewing), files))
 
@@ -301,17 +366,37 @@ def make_preview(files, *, local_routes=False):
 <script type="application/json" id="sgq-operational-review-data">{json_script(frames)}</script>
 <script>
 {initial_route}
+{(ROOT / "chemical-cost-audit-v1.js").read_text()}
 {core}
 </script>
 <script>{integration}</script>
 </body></html>"""
 
 
+def make_management_preview():
+    scripts = "\n".join((ROOT / name).read_text() for name in (
+        "chemical-cost-audit-v1.js", "production-management-catalog-v1.js", "production-management-v1.js"
+    ))
+    styles = (ROOT / "production-management-v1.css").read_text()
+    return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{FRAME_POLICY}">
+<title>Central de Produção SGQ · Prévia</title>
+<style>*{{box-sizing:border-box}}body{{background:#101b29;margin:0;padding:10px;font:16px system-ui}}
+{styles}</style></head><body><main id="production" class="production-management"></main>
+<script>{scripts}
+GAOMountProductionManagement(document.getElementById('production'),{{preview:true}});</script></body></html>"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--management-preview", type=Path)
     args = parser.parse_args()
+    if args.management_preview:
+        args.management_preview.parent.mkdir(parents=True, exist_ok=True)
+        args.management_preview.write_text(make_management_preview(), encoding="utf-8")
     html = make_preview(read_package(args.zip))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html, encoding="utf-8")

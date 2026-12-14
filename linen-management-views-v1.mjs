@@ -26,7 +26,10 @@ export function movementRows(proposals, requests, events, balances, version, wee
   const fulfilled=new Set();
   const netSupply=new Map();
   const requestsById=new Map(requests.map(row=>[row.id,row]));
+  const eventIds=new Set();
   for(const event of events){
+    if(event.id && eventIds.has(event.id))continue;
+    if(event.id)eventIds.add(event.id);
     const previous=latest.get(event.request_id);
     if(!previous||Date.parse(event.occurred_at)>Date.parse(previous.occurred_at))latest.set(event.request_id,event);
     moved.set(event.request_id,(moved.get(event.request_id)||0)+event.quantity);
@@ -46,9 +49,22 @@ export function movementRows(proposals, requests, events, balances, version, wee
   }
   const eligible=new Map(balances.filter(row=>Date.parse(row.snapshot_version)===Date.parse(version))
     .map(row=>[row.product_key,row]));
-  const merged=proposals.map(row=>({...row,...saved.get(key(row))}));
-  const shown=new Set(merged.map(row=>row.id));
-  merged.push(...requests.filter(row=>!shown.has(row.id)));
+  const shownRequests=new Set();
+  const shownProposals=new Set();
+  const merged=[];
+  for(const proposal of proposals){
+    const proposalKey=key(proposal);
+    if(shownProposals.has(proposalKey))continue;
+    shownProposals.add(proposalKey);
+    const request=saved.get(proposalKey);
+    if(request)shownRequests.add(request.id);
+    merged.push({...proposal,...request});
+  }
+  for(const request of requests){
+    if(shownRequests.has(request.id))continue;
+    shownRequests.add(request.id);
+    merged.push(request);
+  }
   return merged.map(row=>{
     const done=moved.get(row.id)||0;
     const fromDepot=row.direction==='supply';

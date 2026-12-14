@@ -127,7 +127,15 @@ def check_chemicals(frame):
     expect(frame.locator("#cfExtractorCards article")).to_have_count(16)
     frame.locator("#cfMachine").select_option("all")
 
-    expect(frame.locator("#dCostGraph")).to_contain_text("META 10 c/kg")
+    expect(frame.locator("#dCostGraph")).to_contain_text("META 10 centavos/kg")
+    memory = frame.locator("#dAuditCostMemory")
+    memory.locator("summary").click()
+    expect(memory).to_contain_text("soma dos custos das duas fontes")
+    expect(memory.locator("tr").last).to_contain_text("TOTAL")
+    with frame.page.expect_download() as download:
+        memory.get_by_role("button", name="Exportar memória em CSV").click()
+    assert download.value.suggested_filename == "quimicos-memoria-do-custo.csv"
+    memory.locator("summary").click()
     frame.locator('#dWeightGraph [data-dsource="g"]').last.click()
     expect(frame.locator("#uWeightDialog")).to_be_visible()
     frame.locator("#uWeightClose").click()

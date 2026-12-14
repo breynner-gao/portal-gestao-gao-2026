@@ -100,7 +100,10 @@ export function purchaseResults(rows,filter,search,canEdit){
           <strong data-purchase-status="${p.status}">${decision}</strong>
           ${p.status==='review'&&p.gross>0 ? `<small>Falta em avaliação · ${pieces(p.gross)}</small>` : ''}
           ${p.reason ? `<small>${esc(p.reason)}</small>` : ''}
-          <small>Em andamento · ${pieces(row.programmed)}</small>
+          <small>Peças comprometidas · ${pieces(row.programmed)}</small>
+          ${row.dispatchSummary ? `<small>Facção via Mapa · ${pieces(row.dispatchSummary.waiting??0)} em aceite/ajuste ·
+            ${pieces(row.dispatchSummary.accepted??0)} aceitas a entregar · ${pieces(row.dispatchSummary.delivered)} entregues no histórico</small>` : ''}
+          ${row.canDispatch&&p.status==='buy'&&p.scenario!=='projection' ? `<button type="button" data-faction-new-dispatch="${esc(row.product)}">Enviar à facção</button>` : ''}
           <details><summary>Conferir cálculo</summary><div class="lr150-data-grid lr150-data-grid-tight">
             ${cell('Meta total',pieces(p.totalTarget))}
             ${cell('Déficit total',pieces(p.networkGap))}

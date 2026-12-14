@@ -104,7 +104,13 @@ export function workflowView(page,model,{canManage,canSew,saving,draft}){
       '<p>Cor '+esc(row.limits.color)+' · '+esc(date(row.created_at))+'</p>'+
       table(['Medida','Mínimo','Máximo'],dimensions.map(([key,label])=>[label,row.limits[key+'Min'],row.limits[key+'Max']]))));
   }
-  if(page==='quarentena')return group('Peças aguardando parecer',itemsIn('quarantine','rejected'),item=>{
+  if(page==='quarentena'){
+    const quarantine=itemsIn('quarantine');
+    const rejected=itemsIn('rejected');
+    const pieces=rows=>rows.reduce((total,item)=>total+Number(item.quantity),0);
+    return card('Bloqueadas · '+esc(pieces(quarantine)+pieces(rejected))+' peças',
+      '<p>Quarentena: '+esc(pieces(quarantine))+' peças · Rejeitadas: '+esc(pieces(rejected))+' peças.</p>')+
+      group('Quarentena · aguardando parecer',quarantine,item=>{
     const available=specs.filter(row=>row.product_id===item.product_id);
     const editor=canManage?(available.length?form('quality',itemInput(item)+select('spec','Ficha técnica',available.map(row=>[row.id,'Versão '+row.version]),available[0].id)+
       field('sample','Identificação da amostra','text','required maxlength="150"')+dimensions.slice(0,3).map(([key,label])=>field(key,label,'number',decimal)).join('')+
@@ -112,7 +118,8 @@ export function workflowView(page,model,{canManage,canSew,saving,draft}){
       select('decision','Parecer',[['approve','Aprovar'],['reject','Reprovar']])+note('reason','Condição e observações de qualidade')+
       field('evidence','Referência da evidência','text','maxlength="500"'),'Salvar parecer',saving,'data-leo-measure'):'<p>Cadastre os limites do produto na tela Ficha técnica.</p>'):'';
     return details(nameOf(item),pieceFacts(item)+qualityFacts(item)+editor);
-  });
+      })+group('Rejeitadas · bloqueadas',rejected,item=>details(nameOf(item),pieceFacts(item)+qualityFacts(item)));
+  }
   if(page==='rfid'||page==='retorno'){
     const isReturn=page==='retorno';
     return group(isReturn?'Peças devolvidas pela costura':'Peças novas aprovadas',itemsIn(isReturn?'sewing_return':'approved'),item=>

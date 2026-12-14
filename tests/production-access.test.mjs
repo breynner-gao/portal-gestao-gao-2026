@@ -46,8 +46,12 @@ test('painéis auditados de Produção mantêm permissões distintas e escopo co
   assert.equal(allowed('/#producao', 'chemicals.dashboard.view'), true);
   assert.equal(allowed('/producao/quimicos', 'chemicals.dashboard.view'), true);
   assert.equal(allowed('/producao/costura', 'production.sewing.view'), true);
+  assert.equal(allowed('/producao/costura', 'production.sewing.view', false), false);
   assert.equal(allowed('/producao/quimicos', 'chemicals.dashboard.view', false), false);
   assert.equal(allowed('/producao/costura', 'chemicals.dashboard.view'), false);
-  assert.equal(allowed('/producao/costura', 'production.sewing.execute'), false);
+  assert.equal(allowed('/producao/costura', 'production.sewing.execute'), true);
+  assert.equal(allowed('/producao/costura/lancar', 'production.sewing.execute', false), true);
+  assert.equal(allowed('/producao/analises-quimicas/lancar', 'production.analyses.execute'), true);
+  assert.equal(allowed('/producao/analises-quimicas/lancar', 'production.sewing.execute'), false);
   assert.equal(allowed('/#qualidade-costura', 'production.sewing.execute', false), true);
 });

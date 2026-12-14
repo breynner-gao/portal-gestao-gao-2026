@@ -1,5 +1,5 @@
 import { isClientReport, normalizeClientReport, dimensionByClient } from './linen-client-dimension-v1.mjs?v=6';
-import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames } from './linen-consolidated-purchase-v1.mjs?v=3';
+import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames } from './linen-consolidated-purchase-v1.mjs?v=4';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
 import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listMovementItems, parseDelimitedRows, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=234';
@@ -323,6 +323,8 @@ function consolidatedMapPanel(report, rows) {
       : 'A projeção usa os totais de envios e recolhimentos a receber por referência.'}</p>
     ${purchaseSummary(rows,purchaseFilter,purchaseScenario)}
     <div class="lr150-purchase-tools"><label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
+      ${purchaseScenario==='position'&&state.coverageReady&&window.GAO_FACTION_CAN_SEND ? '<button type="button" data-faction-new-dispatch>Autorizar e enviar à facção</button>' : ''}
+      <button type="button" data-faction-track-dispatch>Pedidos da facção</button>
       <button id="lr150-export-purchases" type="button" class="lr150-export" ${rows.some(row=>row.purchase.status==='buy')?'':'disabled'}>${purchaseScenario==='projection'?'Exportar projeção':'Exportar lista de compras'}</button>
 
     </div>
@@ -419,6 +421,7 @@ async function fetchOnlineFaction() {
   saveCurrent();render();
  }catch(e){state={...state,coverageReady:false,productionError:e.message};render()}
 }
+window.addEventListener('gao-faction-dispatch-summary',()=>{if(route())render();});
 window.addEventListener('gao-production-updated',fetchOnlineFaction);
 
 async function load(force = false) {
@@ -1006,6 +1009,8 @@ function render() {
       const programmed=state.coverageReady ? pendingTracking+pendingServiceOrders : null;
       const positionPurchase=consolidatedPurchase({...row,programmed});
       return {...row,programmed,pendingTracking,pendingServiceOrders,positionPurchase,
+        dispatchSummary:window.GAO_FACTION_DISPATCH_SUMMARY?.get(String(row.product)),
+        canDispatch:window.GAO_FACTION_CAN_SEND===true,
         purchase:purchaseScenario==='projection' ? consolidatedPurchase({...row,programmed},'projection') : positionPurchase};
     }) : [];
   window.GAO_LINEN_SOURCE_UPDATED_AT = mapReport ? null : state.cloudUpdatedAt || null;
