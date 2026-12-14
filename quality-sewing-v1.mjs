@@ -248,14 +248,25 @@ export function professionalCharts(rows,scale,today,{report=false}={}){
  });
  return '<section class="sew-professional-section"><h3>Produção por funcionária · '+escape(scale)+'</h3><p class="sew-chart-legend"><span>■ Registrado</span><span style="color:#77dfbf">━ Tendência</span><span style="color:#ffc078">╌ Projeção</span></p><p><small>* Período atual parcial. Projeção linear baseada nos oito períodos anteriores, usando os períodos encerrados com registros. Dias sem lançamento ficam sem valor. A previsão não considera escala ou feriados.</small></p>'+(charts.join('')||'<p>Sem produção registrada nas datas exibidas.</p>')+'</section>';
 }
-function renderPanel(root,rows,manage,{repairsOnly=false}={}){
+function renderPanel(root,rows,manage,{repairsOnly=false,canCorrect=()=>false,edit,archive,title}={}){
  const people=[...new Map(rows.map(row=>[operatorKey(row),row.responsible]))].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
  const personFilter='<label>Profissional<select name="person"><option value="">'+(repairsOnly?'Todas':'Selecione')+'</option>'+people.map(([key,name])=>'<option value="'+escape(key)+'">'+escape(name)+'</option>').join('')+'</select></label>';
- root.innerHTML='<h2>'+(repairsOnly?'Reparos por profissional':manage?'Painel da Costura':'Meus lançamentos')+'</h2><form class="sew-grid">'+input('from','De','date')+input('to','Até','date')+personFilter+(repairsOnly?'':select('activity','Atividade',Object.values(activities),false))+select('piece','Tipo de peça',[...new Set(rows.map(r=>r.piece_type).filter(Boolean))].sort(),false)+input('customer','Cliente')+input('lot','Lote')+select('period','Agrupar por',['Dia','Mês'],false)+(manage?select('forecast','Visão por funcionária',['Dia','Semana ISO','Mês'],false):'')+'</form><div data-results></div>';
+ root.innerHTML='<h2>'+(title??(repairsOnly?'Reparos por profissional':manage?'Painel da Costura':'Meus lançamentos'))+'</h2><form class="sew-grid">'+input('from','De','date')+input('to','Até','date')+personFilter+(repairsOnly?'':select('activity','Atividade',Object.values(activities),false))+select('piece','Tipo de peça',[...new Set(rows.map(r=>r.piece_type).filter(Boolean))].sort(),false)+input('customer','Cliente')+input('lot','Lote')+select('period','Agrupar por',['Dia','Mês'],false)+(manage?select('forecast','Visão por funcionária',['Dia','Semana ISO','Mês'],false):'')+'</form><p role="status" data-sew-correction-status></p><div data-results></div>';
  const form=root.querySelector('form'), result=root.querySelector('[data-results]');
+ const feedback=root.querySelector('[data-sew-correction-status]');
+ const change=(record,id,message)=>{
+  rows=rows.flatMap(row=>row.id!==id||row.source_row?[row]:record?[record]:[]);
+  const piece=form.elements.piece;
+  const selected=piece.value;
+  piece.innerHTML='<option value="">Selecione</option>'+options([...new Set(rows.map(row=>row.piece_type).filter(Boolean))].sort());
+  if(Array.from(piece.options).some(option=>option.value===selected))piece.value=selected;
+  update(id);
+  feedback.textContent=message;
+  (result.querySelector('[data-reopen-correction] > summary')||result.querySelector('[data-records-title]'))?.focus();
+ };
  if(manage)form.elements.forecast.value='Dia';
  let month='',week='',day='';
- function update(){
+ function update(activeId){
   const f=Object.fromEntries(new FormData(form));
   const matching=rows.filter(r=>(!f.from||r.service_date>=f.from)&&(!f.to||r.service_date<=f.to)&&(!f.activity||r.label===f.activity)&&(!f.piece||r.piece_type===f.piece)&&(!f.customer||r.customer?.toLowerCase().includes(f.customer.toLowerCase()))&&(!f.lot||r.lot?.toLowerCase().includes(f.lot.toLowerCase())));
   const chartRows=matching.filter(r=>!f.person||operatorKey(r)===f.person).filter(r=>(!month||r.service_date.startsWith(month))&&(!week||sewingWeek(r.service_date).key===week));
@@ -280,10 +291,30 @@ function renderPanel(root,rows,manage,{repairsOnly=false}={}){
    body.textContent=Object.entries(r.details||{}).filter(([key])=>key!=='repairs').map(([k,v])=>(labels[k]||k)+': '+v).join(' · ');
    details.append(title,metadata,body);
    if(Array.isArray(r.details?.repairs))details.insertAdjacentHTML('beforeend',table(['Defeito','Serviço realizado','Peças'],repairDetails(r).map(({defect,service,quantity})=>[defect,service,number(quantity)])));
+   if(activeId===r.id&&!r.source_row){details.open=true;details.dataset.reopenCorrection='';}
+   if(canCorrect(r)){
+    const actions=document.createElement('div');actions.className='sew-entry-actions';
+    const editButton=document.createElement('button');editButton.type='button';editButton.textContent='Editar lançamento';
+    const archiveButton=document.createElement('button');archiveButton.type='button';archiveButton.textContent='Excluir lançamento';
+    editButton.onclick=()=>edit(r,editButton,record=>change(record,r.id,'Lançamento atualizado.'));
+    archiveButton.onclick=async()=>{
+     if(!window.confirm('Excluir o lançamento de '+r.piece_type+' de '+r.service_date.split('-').reverse().join('/')+'? Ele sairá dos painéis e relatórios.'))return;
+     archiveButton.disabled=editButton.disabled=true;
+     feedback.textContent='Excluindo lançamento…';
+     try{await archive(r);change(null,r.id,'Lançamento excluído.');}
+     catch(error){feedback.textContent=correctionError(error,'Não foi possível confirmar a exclusão.');}
+     finally{archiveButton.disabled=editButton.disabled=false;}
+    };
+    actions.append(editButton,archiveButton);details.append(actions);
+   }
    records.append(details);
   }
  }
  form.addEventListener('input',()=>{month='';week='';day='';update();});update();
+}
+function correctionError(error,fallback){
+ try{return JSON.parse(error.message).message||fallback;}
+ catch{return fallback;}
 }
 const activityStyles=`
 .sew [data-content] [hidden]{display:none}
@@ -336,6 +367,7 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
   const identity=names.get(user.id)||'Usuário conectado';
   root.insertAdjacentHTML('beforeend','<nav class="q142-tabs" aria-label="Costura">'+
    (access.write?'<button type="button" data-repair-entry>Lançar reparo</button><button type="button" data-entry>Outras atividades</button><button type="button" data-mine>Meus lançamentos</button>':'')+
+   (access.manage_entries?'<button type="button" data-team-entries>Lançamentos da equipe</button>':'')+
    (access.manage?'<button type="button" data-panel>Painel</button><button type="button" data-daily-report>Relatório diário</button><button type="button" data-tv>Modo TV</button>':'')+
    '</nav><section data-content></section>');
   const content=root.querySelector('[data-content]');
@@ -346,12 +378,12 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
    await refreshNames();
    return rows.map(labelCurrent);
   }));
-  async function loadPanelRows(from, through, {mine=false, repairs=repairsOnly}={}){
+  async function loadPanelRows(from, through, {mine=false, repairs=repairsOnly, includeHistory=true}={}){
    const filter=from?'&service_date=gte.'+encodeURIComponent(from)+'&service_date=lte.'+encodeURIComponent(through):'';
    const [current,history,links]=await Promise.all([
     pages(api,'quality_sewing_entries','service_date.desc,id.asc',filter+(repairs?'&activity=eq.reparo':'')+(mine?'&operator_id=eq.'+encodeURIComponent(user.id):'')),
-    access.manage&&!mine?pages(api,'quality_sewing_history','service_date.desc,source_row.asc',filter+(repairs?'&activity=eq.REPARO':'')):[],
-    access.manage&&!mine?pages(api,'quality_sewing_history_operator_links','imported_name.asc'):[]
+    access.manage&&!mine&&includeHistory?pages(api,'quality_sewing_history','service_date.desc,source_row.asc',filter+(repairs?'&activity=eq.REPARO':'')):[],
+    access.manage&&!mine&&includeHistory?pages(api,'quality_sewing_history_operator_links','imported_name.asc'):[]
    ]);
    await refreshNames();
    const importedOperators=new Map(links.map(link=>[link.imported_name,link.operator_id]));
@@ -361,12 +393,19 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
    });
    return [...current.map(labelCurrent),...imported].sort((a,b)=>b.service_date.localeCompare(a.service_date));
   }
+  const correct=(row,action,record=null)=>api('rpc/quality_sewing_correct_entry','',{method:'POST',
+   body:{p_id:row.id,p_revision:row.revision,p_action:action,p_record:record}});
+  const corrections={
+   canCorrect:row=>!row.source_row&&Number.isInteger(row.revision)&&(access.manage_entries||access.write&&row.operator_id===user.id),
+   edit:(row,opener,done)=>entry(row,opener,saved=>done(labelCurrent(saved))),
+   archive:row=>correct(row,'archive')
+  };
   let screen=0;
   const panel=async()=>{
    const version=++screen;content.textContent='Carregando lançamentos…';
    try{
     const rows=await loadPanelRows();
-    if(version===screen)renderPanel(content,repairsOnly?repairTeamRows(rows,names):rows,access.manage,{repairsOnly});
+    if(version===screen)renderPanel(content,repairsOnly?repairTeamRows(rows,names):rows,access.manage,{repairsOnly,...corrections});
    }catch{if(version===screen)content.textContent=repairsOnly?'Não foi possível carregar os reparos. Atualize a página para tentar novamente.':'Não foi possível carregar os lançamentos. Clique no painel para tentar novamente.';}
   };
 
@@ -406,18 +445,20 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
     }finally{submit.disabled=false;}
    });
   };
-  const entry=()=>{
-   ++screen;
-   content.innerHTML='<h2>Lançar serviço</h2><p>Responsável: '+escape(identity)+'</p>'+activityCards()+'<p role="status" data-entry-feedback></p><dialog class="sew-entry-dialog" aria-labelledby="sew-activity-title"><form><header class="sew-activity-heading"><h3 id="sew-activity-title" data-activity-title tabindex="-1"></h3><button type="button" class="q142-btn" data-close-entry>Fechar</button></header><input type="hidden" name="activity"><div class="sew-grid">'+input('service_date','Data do serviço','date',true)+input('piece_type','Tipo de peça','text',true)+'<div data-piece-quantity><label for="sew-piece-quantity">Quantidade de peças</label><input id="sew-piece-quantity" name="quantity" type="number" min="1" max="2147483647" step="1" inputmode="numeric" required><output id="sew-piece-total" aria-live="polite" hidden></output></div>'+input('lot','Lote ou referência da entrada')+input('customer','Cliente ou origem')+'</div><div class="sew-grid" data-fields></div><p class="sew-share-note" data-score aria-live="polite" hidden></p><div class="sew-entry-notes">'+input('notes','Observações')+'</div><div class="sew-entry-actions"><button class="q142-btn q142-primary" type="submit">Salvar lançamento</button><p role="status"></p></div></form></dialog>';
-   const dialog=content.querySelector('.sew-entry-dialog');
+  const entry=(editing=null,editOpener=null,edited=null)=>{
+   if(!editing)++screen;
+   const entryContent=editing?document.createElement('div'):content;
+   entryContent.innerHTML='<h2>Lançar serviço</h2><p>Responsável: '+escape(identity)+'</p>'+activityCards()+'<p role="status" data-entry-feedback></p><dialog class="sew-entry-dialog" aria-labelledby="sew-activity-title"><form><header class="sew-activity-heading"><h3 id="sew-activity-title" data-activity-title tabindex="-1"></h3><button type="button" class="q142-btn" data-close-entry>Fechar</button></header><input type="hidden" name="activity"><div class="sew-grid">'+input('service_date','Data do serviço','date',true)+input('piece_type','Tipo de peça','text',true)+'<div data-piece-quantity><label for="sew-piece-quantity">Quantidade de peças</label><input id="sew-piece-quantity" name="quantity" type="number" min="1" max="2147483647" step="1" inputmode="numeric" required><output id="sew-piece-total" aria-live="polite" hidden></output></div>'+input('lot','Lote ou referência da entrada')+input('customer','Cliente ou origem')+'</div><div class="sew-grid" data-fields></div><p class="sew-share-note" data-score aria-live="polite" hidden></p><div class="sew-entry-notes">'+input('notes','Observações')+'</div><div class="sew-entry-actions"><button class="q142-btn q142-primary" type="submit">Salvar lançamento</button><p role="status"></p></div></form></dialog>';
+   const dialog=entryContent.querySelector('.sew-entry-dialog');
+   if(editing)content.append(dialog);
    const form=dialog.querySelector('form'), feedback=form.querySelector('[role=status]'), detail=form.querySelector('[data-fields]');
    const closeEntry=form.querySelector('[data-close-entry]');
    const submit=form.querySelector('[type="submit"]');
    form.elements.service_date.value=dateNow();
-   const cards=content.querySelector('[data-activity-cards]');
+   const cards=entryContent.querySelector('[data-activity-cards]');
    const activityField=form.elements.activity;
    const heading=form.querySelector('[data-activity-title]');
-   const entryFeedback=content.querySelector('[data-entry-feedback]');
+   const entryFeedback=entryContent.querySelector('[data-entry-feedback]');
    const score=form.querySelector('[data-score]');
    const quantityField=form.elements.quantity;
    const quantityLabel=quantityField.previousElementSibling;
@@ -458,10 +499,10 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
     const result=canPreview&&activity!=='troca_chip'?' Pontuação do lançamento: '+number(total)+' '+(total===1?'ponto':'pontos')+'.':'';
     score.textContent=rule+result;
    };
-   let opener;
+   let opener=editOpener;
    closeEntry.addEventListener('click',()=>dialog.close());
    dialog.addEventListener('cancel',event=>{if(submit.disabled)event.preventDefault();});
-   dialog.addEventListener('close',()=>opener?.focus());
+   dialog.addEventListener('close',()=>{if(editing)dialog.remove();if(opener?.isConnected)opener.focus();});
    cards.addEventListener('click',event=>{
     const card=event.target.closest('[data-sew-activity]');
     if(!card)return;
@@ -479,6 +520,45 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
     dialog.showModal();
     heading.focus();
    });
+   if(editing){
+    activityField.value=editing.activity;
+    detail.innerHTML=fields[editing.activity]();
+    const values={...editing.details,service_date:editing.service_date,piece_type:editing.piece_type,
+     quantity:editing.quantity,lot:editing.lot,customer:editing.customer};
+    for(const [key,value] of Object.entries(values)){
+     const field=form.elements.namedItem(key);
+     if(!field||field.tagName==='OUTPUT'||value==null)continue;
+     if(field.tagName==='SELECT'&&value&&!Array.from(field.options).some(option=>option.value===String(value))){
+      field.add(new Option(String(value),String(value)));
+     }
+     field.value=value;
+    }
+    if(editing.activity==='reparo'){
+     const canOmitDefect=editing.details?.repair_scoring==='pending';
+     if(canOmitDefect)form.elements.repair_group.required=false;
+     const lines=repairDetails(editing);
+     const rows=detail.querySelector('[data-repair-rows]');
+     rows.innerHTML=repairLine().repeat(Math.max(1,lines.length));
+     Array.from(rows.children).forEach((row,index)=>{
+      const line=lines[index];
+      const defect=row.querySelector('[data-repair-defect]');
+      defect.required=!canOmitDefect;
+      if(line){
+       defect.value=line.defect||'';
+       row.querySelector('[data-repair-service]').value=line.service;
+      }
+      row.querySelector('[data-repair-quantity]').value=line?.quantity??editing.quantity;
+     });
+     if(canOmitDefect)detail.insertAdjacentHTML('beforeend',input('other_service','Descrição de outro serviço'));
+     if(form.elements.other_service)form.elements.other_service.value=editing.details.other_service||'';
+    }
+    form.elements.piece_type.maxLength=120;
+    submit.textContent='Salvar alterações';
+    heading.textContent='Editar · '+activities[editing.activity];
+    updatePreview();
+    dialog.showModal();
+    heading.focus();
+   }
    detail.addEventListener('click',event=>{
     if(event.target.closest('[data-add-repair]')){
      const rows=detail.querySelector('[data-repair-rows]');
@@ -510,9 +590,15 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
     if(activity==='reparo'){
      const repairs=readRepairLines(detail);
      qty=repairs.reduce((sum,line)=>sum+line.quantity,0);
-     if(!repairs.length||repairs.some(({defect,service,quantity})=>!reason.includes(defect)||!repairServices.includes(service)||!Number.isInteger(quantity)||quantity<1)||qty>2147483647){
-      error='Informe o defeito, o serviço e uma quantidade inteira válida em cada linha.';
-     }else d.repairs=repairs;
+     const optionalDefect=editing?.details?.repair_scoring==='pending';
+     if(!repairs.length||repairs.some(({defect,service,quantity})=>(!optionalDefect&&!reason.includes(defect))||!repairServices.includes(service)||!Number.isInteger(quantity)||quantity<1)||qty>2147483647){
+      error='Confira o serviço e a quantidade inteira de cada linha de reparo.';
+     }else if(optionalDefect&&repairs.some(line=>line.service==='Outro')&&!d.other_service?.trim()){
+      error='Descreva o outro serviço realizado.';
+     }else{
+      d.repairs=repairs.map(line=>({...line,defect:line.defect||null}));
+      if(optionalDefect&&!repairs.some(line=>line.service==='Outro'))d.other_service='';
+     }
     }
     if(activity==='peca_nova'){
      if(Number(d.approved)+Number(d.pending)+Number(d.rejected)!==qty)error='Aprovadas, pendentes e reprovadas devem somar a quantidade avaliada.';
@@ -529,17 +615,26 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
     closeEntry.disabled=true;
     feedback.textContent='Salvando…';
     try{
-     const body={service_date,activity,piece_type:piece_type.trim(),quantity:qty,lot:lot.trim()||null,customer:customer.trim()||null,details:Object.fromEntries(Object.entries(d).filter(([,v])=>v!==''))};
+     const details={...editing?.details,...d};
+     if(activity==='peca_nova'&&!Object.hasOwn(d,'grammage'))delete details.grammage;
+     if(activity==='reparo'&&editing){delete details.repair;delete details.defect;}
+     const body={service_date,activity,piece_type:piece_type.trim(),quantity:qty,lot:lot.trim()||null,customer:customer.trim()||null,details:Object.fromEntries(Object.entries(details).filter(([,v])=>v!==''))};
+     if(editing){
+      const saved=await correct(editing,'edit',body);
+      dialog.close();
+      edited(saved);
+      return;
+     }
      const payload=JSON.stringify(body);
      if(previousPayload&&previousPayload!==payload)id=crypto.randomUUID();
      previousPayload=payload;
      await persist(id,body);
      id=crypto.randomUUID();previousPayload=undefined;form.reset();activityField.value="";form.elements.service_date.value=dateNow();detail.replaceChildren();updatePreview();feedback.textContent='';dialog.close();entryFeedback.textContent='Lançamento salvo.';
-    }catch{feedback.textContent='Não foi possível confirmar o lançamento. Tente salvar novamente.';}
+    }catch(error){feedback.textContent=editing?correctionError(error,'Não foi possível confirmar a correção.'): 'Não foi possível confirmar o lançamento. Tente salvar novamente.';}
     finally{submit.disabled=false;closeEntry.disabled=false;}
    };
   };
-  root.querySelector('[data-entry]')?.addEventListener('click',entry);
+  root.querySelector('[data-entry]')?.addEventListener('click',()=>entry());
   root.querySelector('[data-panel]')?.addEventListener('click',panel);
   root.querySelector('[data-daily-report]')?.addEventListener('click',dailyReport);
   root.querySelector('[data-mine]')?.addEventListener('click',async ()=>{
@@ -547,8 +642,16 @@ export async function mountSewing(host,api,{repairsOnly=false,launch=false}={}){
    content.textContent='Carregando seus lançamentos…';
    try {
     const rows=await loadPanelRows(null,null,{mine:true,repairs:false});
-    if(version===screen)renderPanel(content,rows,false);
+    if(version===screen)renderPanel(content,rows,false,corrections);
    }catch{if(version===screen)content.textContent='Não foi possível carregar seus lançamentos.';}
+  });
+  root.querySelector('[data-team-entries]')?.addEventListener('click',async()=>{
+   const version=++screen;
+   content.textContent='Carregando lançamentos da equipe…';
+   try{
+    const rows=await loadPanelRows(null,null,{repairs:false,includeHistory:false});
+    if(version===screen)renderPanel(content,rows,false,{...corrections,title:'Lançamentos da equipe'});
+   }catch{if(version===screen)content.textContent='Não foi possível carregar os lançamentos da equipe.';}
   });
   const quickEntry=()=>{
    ++screen;
