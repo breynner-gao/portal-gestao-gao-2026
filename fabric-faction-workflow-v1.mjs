@@ -252,7 +252,7 @@ export function createFactionWorkflow({
 
   function view() {
     const main = stages.map(([value,label])=>`<button type="button" data-fw-faction-stage="${value}" aria-pressed="${value===stage}">${label}</button>`).join('');
-    const options = [['assigned','Minhas ordens'],['review','Vínculos e conferência']].map(([value,label])=>
+    const options = [['assigned','Pedidos recebidos · dar aceite'],['review','Vínculos e conferência']].map(([value,label])=>
       `<button type="button" data-fw-faction-stage="${value}" aria-pressed="${value===stage}">${label}</button>`).join('');
     const current = stages.find(([value])=>value===stage);
     const flow=stages.map(([key,label],index)=>`<span ${key===stage?'aria-current="step"':''}>${index+1}. ${label}</span>`).join('<span aria-hidden="true">→</span>');
@@ -268,7 +268,7 @@ export function createFactionWorkflow({
       body=stage==='review'?factionDesk.view():'<section class="fw-panel" data-faction-assigned aria-live="polite">Carregando ordens atribuídas…</section>';
     }
     return '<div class="fw-faction-page"><aside class="faction-stage-nav"><nav class="fw-tabs fw-faction-tabs" aria-label="Etapas do Portal da Facção"><strong>PRODUÇÃO</strong>'+main+`<button type="button" data-fw-faction-stage="stock" aria-pressed="${stage==='stock'}">Estoque de tecido disponível</button>`+'</nav>'+
-      '<details class="faction-access"><summary>Ordens atribuídas</summary><div class="fw-tabs fw-faction-tabs">'+options+'</div></details></aside><div class="faction-stage-content">'+body+'</div></div>';
+      '<nav class="faction-access fw-tabs fw-faction-tabs" aria-label="Recebimento e conferência">'+options+'</nav></aside><div class="faction-stage-content">'+body+'</div></div>';
 
   }
 

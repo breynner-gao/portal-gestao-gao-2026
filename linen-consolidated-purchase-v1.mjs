@@ -103,7 +103,7 @@ export function purchaseResults(rows,filter,search,canEdit){
           <small>Peças comprometidas · ${pieces(row.programmed)}</small>
           ${row.dispatchSummary ? `<small>Facção via Mapa · ${pieces(row.dispatchSummary.waiting??0)} em aceite/ajuste ·
             ${pieces(row.dispatchSummary.accepted??0)} aceitas a entregar · ${pieces(row.dispatchSummary.delivered)} entregues no histórico</small>` : ''}
-          ${row.canDispatch&&p.status==='buy'&&p.scenario!=='projection' ? `<button type="button" data-faction-new-dispatch="${esc(row.product)}">Enviar à facção</button>` : ''}
+          ${row.canDispatch&&(row.positionPurchase??p).status==='buy' ? `<button type="button" data-faction-new-dispatch="${esc(row.product)}">Enviar à facção</button>` : ''}
           <details><summary>Conferir cálculo</summary><div class="lr150-data-grid lr150-data-grid-tight">
             ${cell('Meta total',pieces(p.totalTarget))}
             ${cell('Déficit total',pieces(p.networkGap))}

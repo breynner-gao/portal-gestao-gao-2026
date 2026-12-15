@@ -1,4 +1,4 @@
-import {bindDispatchActions,factionDispatchInbox} from './fabric-faction-dispatch-v1.mjs?v=1';
+import {bindDispatchActions,factionDispatchInbox} from './fabric-faction-dispatch-v1.mjs?v=2';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const br=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3});
 const date=value=>new Date(value).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
@@ -9,15 +9,21 @@ const num=(name,label,step='0.001')=>`<label>${label}<input name="${name}" type=
 const group=(name,label,fields)=>`<fieldset data-kind="${name}" hidden disabled><legend>${label}</legend>${fields}</fieldset>`;
 
 export async function mountFactionPortal(host,rpc){
- const [rows, dispatches]=await Promise.all([
-  rpc('fabric_faction_portal_orders',{}),
-  rpc('fabric_faction_dispatch_list',{p_org:null})
+ const [inbox, workflow]=await Promise.allSettled([
+  rpc('fabric_faction_dispatch_list',{p_org:null}),
+  rpc('fabric_faction_portal_orders',{})
  ]);
  if(!host.isConnected)return;
+ if(inbox.status==='rejected')throw inbox.reason;
+ const dispatches=inbox.value;
+ const rows=workflow.status==='fulfilled'?workflow.value:[];
  const held=new Set(dispatches.filter(order=>order.status!=='ACEITO'||order.order_status==='CANCELADA')
    .flatMap(order=>order.lines.map(line=>line.id)));
  const operational=rows.filter(row=>!held.has(row.id));
- host.innerHTML=factionDispatchInbox(dispatches)+(operational.length?operational.map(r=>`<section class="card"><h2>OS ${esc(r.ordem)} · ${esc(r.produto)}</h2>
+ host.innerHTML='<section aria-label="Pedidos recebidos do Mapa"><h2>Pedidos recebidos do Mapa</h2>'+
+  (factionDispatchInbox(dispatches)||'<p>Nenhum pedido do Mapa foi enviado para esta conta.</p>')+'</section>'+
+  (workflow.status==='rejected'?'<p role="alert">As ordens de produção estão indisponíveis. Você ainda pode dar aceite aos pedidos recebidos acima.</p>':'')+
+  (operational.length?operational.map(r=>`<section class="card"><h2>OS ${esc(r.ordem)} · ${esc(r.produto)}</h2>
  <p>${esc(r.codigo)} · ${esc(r.tecido)} · ${r.largura==null?'Largura a confirmar':br.format(r.largura)+' m de largura'}</p>
  <p><strong>${br.format(r.pecas)} peças</strong> · ${br.format(r.remetido_m)} m remetidos · ${esc(r.situacao)}</p>
  ${['CANCELADA','CONCLUIDA'].includes(r.situacao)?'':`<details><summary>Novo registro</summary><form data-faction-item="${esc(r.id)}">
@@ -29,7 +35,7 @@ export async function mountFactionPortal(host,rpc){
   <button type="submit">Enviar à GAO</button><p role="status"></p>
  </form></details>`}
  <details><summary>Registros enviados (${r.registros.length})</summary>${r.registros.map(s=>`<article><strong>${esc(labels[s.tipo])} · ${esc(labels[s.situacao])}</strong><small> · ${date(s.data)}</small>${detailList(s.dados)}${s.parecer?`<p>Parecer GAO · ${esc(s.parecer)}</p>`:''}</article>`).join('')||'<p>Sem registros enviados.</p>'}</details>
- </section>`).join(''):dispatches.length?'':'<p>Nenhuma ordem atribuída a esta conta.</p>');
+ </section>`).join(''):'');
  bindDispatchActions(host,dispatches,rpc,()=>mountFactionPortal(host,rpc));
  for(const form of host.querySelectorAll('[data-faction-item]')){
   let key=crypto.randomUUID();

@@ -100,7 +100,8 @@ export function bindGaoDispatch({state,rpc,reload,choices,draw}) {
     dialog.className='fw-buy-dialog fw-recipe-dialog';
     dialog.style.width='min(46rem, calc(100% - 24px))';
     dialog.style.maxHeight='90dvh';
-    dialog.innerHTML='<header class="fw-modal-head"><h2>'+esc(title)+'</h2><button type="button" aria-label="Fechar">×</button></header>'+
+    dialog.setAttribute('aria-labelledby','fw-dispatch-title');
+    dialog.innerHTML='<header class="fw-modal-head"><h2 id="fw-dispatch-title">'+esc(title)+'</h2><button type="button" aria-label="Fechar">×</button></header>'+
       '<p role="status" aria-live="polite"></p><div data-dispatch-content></div>';
     dialog.querySelector('button').onclick=()=>dialog.close();
     dialog.addEventListener('cancel',event=>{if(dialog.dataset.saving==='yes')event.preventDefault();});
@@ -159,20 +160,58 @@ export function bindGaoDispatch({state,rpc,reload,choices,draw}) {
       return;
     }
     const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
-    content.innerHTML='<form><label>E-mail da conta da facção <input name="email" type="email" maxlength="254" required></label> '+
-      '<label>Prazo de entrega <input name="due" type="date" min="'+today+'" required></label>'+
-      '<p>Selecione as referências. O saldo já considera os pedidos registrados e as entregas conhecidas.</p>'+
-      '<label>Buscar referência ou peça <input type="search" data-dispatch-search></label>'+
-      '<div style="max-height:40dvh;overflow:auto">'+data.map(row=>'<div data-dispatch-row>'+
-        '<label><input type="checkbox" name="reference" value="'+esc(row.reference)+'" '+(row.reference===selected?'checked':'')+
-        '> <strong>'+esc(row.reference)+'</strong> · '+esc(row.name)+'</label> · '+esc(row.max)+' pç a pedir '+
-        '<label>Enviar <input type="number" name="quantity-'+esc(row.reference)+'" value="'+esc(row.max)+
-        '" min="1" max="'+esc(row.max)+'" step="1" aria-label="Quantidade '+esc(row.reference)+'" '+(row.reference===selected?'':'disabled')+'></label></div>').join('')+
-      '</div><p><button type="submit">Confirmar envio à facção</button></p></form>';
+    content.innerHTML=`<style>
+      .fw-dispatch-form {display:grid;gap:12px;padding:0 18px 16px}
+      .fw-dispatch-form label {display:grid;gap:4px;min-width:0}
+      .fw-dispatch-fields,.fw-dispatch-row {display:grid;gap:12px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+      .fw-dispatch-form input:not([type="checkbox"]) {width:100%;min-width:0;box-sizing:border-box}
+      .fw-dispatch-list {max-height:36dvh;overflow:auto;border:1px solid #c4d7e6;border-radius:8px}
+      .fw-dispatch-row {align-items:center;padding:10px 12px;border-bottom:1px solid #c4d7e6}
+      .fw-dispatch-row[hidden] {display:none}
+      .fw-dispatch-row:last-child {border-bottom:0}
+      .fw-dispatch-form .fw-dispatch-choice {display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
+      .fw-dispatch-choice input {margin-top:.25em}
+      .fw-dispatch-choice small {display:block}
+      .fw-dispatch-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+      @media(max-width:520px) {
+        .fw-dispatch-form {padding:0 10px 12px}
+        .fw-dispatch-fields {grid-template-columns:1fr}
+        .fw-dispatch-row {gap:8px;grid-template-columns:minmax(0,1fr) minmax(5.5rem,28%)}
+      }
+    </style>
+    <form class="fw-dispatch-form">
+      <div class="fw-dispatch-fields">
+        <label>Conta que vai receber o pedido<input name="email" type="email" maxlength="254" placeholder="E-mail de acesso ao Portal" required></label>
+        <label>Prazo de entrega<input name="due" type="date" min="${today}" required></label>
+      </div>
+      <small>O pedido usa o saldo da posição atual. O aceite aparece em Pedidos recebidos na conta informada.</small>
+      <label>Buscar referência ou peça <input type="search" data-dispatch-search></label>
+      <div class="fw-dispatch-list">${data.map(row=>`<div class="fw-dispatch-row" data-dispatch-row>
+        <label class="fw-dispatch-choice"><input type="checkbox" name="reference" value="${esc(row.reference)}" ${row.reference===selected?'checked':''}>
+          <span><strong>${esc(row.reference)} · ${esc(row.name)}</strong><small>Saldo a pedir ${esc(row.max)} pç</small></span>
+        </label>
+        <label>Enviar (pç)<input type="number" name="quantity-${esc(row.reference)}" value="${esc(row.max)}"
+          min="1" max="${esc(row.max)}" step="1" required aria-label="Quantidade ${esc(row.reference)}" ${row.reference===selected?'':'disabled'}></label>
+      </div>`).join('')}</div>
+      <div class="fw-dispatch-footer"><output data-dispatch-total aria-live="polite"></output>
+        <button type="submit">Confirmar envio à facção</button></div>
+    </form>`;
     const form=content.querySelector('form');
-    for(const box of form.querySelectorAll('[name=reference]'))box.onchange=()=>{
+    const format=new Intl.NumberFormat('pt-BR');
+    const submit=form.querySelector('[type=submit]');
+    const boxes=[...form.querySelectorAll('[name=reference]')];
+    const summary=()=>{
+      const selected=boxes.filter(box=>box.checked);
+      const total=selected.reduce((sum,box)=>sum+(form.elements.namedItem('quantity-'+box.value).valueAsNumber||0),0);
+      form.querySelector('[data-dispatch-total]').textContent=format.format(selected.length)+' selecionadas · '+format.format(total)+' pç';
+      submit.disabled=!selected.length;
+    };
+    for(const box of boxes)box.onchange=()=>{
       form.elements.namedItem('quantity-'+box.value).disabled=!box.checked;
     };
+    form.onchange=summary;
+    form.oninput=summary;
+    summary();
     form.querySelector('[data-dispatch-search]').oninput=event=>{
       const query=event.target.value.trim().toLocaleLowerCase('pt-BR');
       for(const row of form.querySelectorAll('[data-dispatch-row]')){

@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {mountFactionPortal} from '../fabric-faction-portal-v1.mjs';
 import {buildDispatchChoices,factionDispatchInbox} from '../fabric-faction-dispatch-v1.mjs';
 
 test('o Mapa oferece só saldo apurado, com ficha ativa e posição identificada', ()=>{
@@ -22,4 +23,15 @@ test('botões da facção aparecem para pedidos aguardando aceite e conteúdo é
  for(const status of ['ACEITO','AJUSTE','CANCELADO'])
   assert.doesNotMatch(factionDispatchInbox([{...row,status}]),/Receber e aceitar pedido/);
  assert.doesNotMatch(factionDispatchInbox([{...row,order_status:'CANCELADA'}]),/Receber e aceitar pedido/);
+});
+
+test('pedidos para aceite continuam visíveis quando a consulta operacional falha', async ()=>{
+ const host={isConnected:true,innerHTML:'',querySelectorAll:()=>[]};
+ const order={id:'abc',number:4,status:'AGUARDANDO',order_status:'ABERTA',events:[],lines:[]};
+ await mountFactionPortal(host,async name=>{
+  if(name==='fabric_faction_dispatch_list')return [order];
+  throw Error('Falha operacional');
+ });
+ assert.match(host.innerHTML,/Receber e aceitar pedido/);
+ assert.match(host.innerHTML,/ordens de produção estão indisponíveis/);
 });
