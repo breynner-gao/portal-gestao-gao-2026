@@ -70,10 +70,10 @@ test('a tela e a exportação distinguem a posição da projeção sem detalhar 
   assert.match(purchaseCsv(projection,'projection'),/"10";"Peça";"100";"0";"50";"0";"Projeção com movimentações"/);
 });
 
-test('a projeção oferece envio quando a posição atual tem saldo a pedir',()=>{
+test('a decisão da visão ativa determina a ação de envio',()=>{
  const row={product:'10',name:'Peça',programmed:0,central:150,clientStock:650,
   daily:100,ideal:8,stockAtLocations:{},clients:[{atClient:650,shipment:50}],canDispatch:true};
  const projection={...row,purchase:consolidatedPurchase(row,'projection'),positionPurchase:consolidatedPurchase(row)};
  assert.match(purchaseResults([projection],'buy','10',false),/data-faction-new-dispatch="10"/);
- assert.doesNotMatch(purchaseResults([{...projection,positionPurchase:{status:'covered'}}],'buy','10',false),/data-faction-new-dispatch/);
+ assert.match(purchaseResults([{...projection,positionPurchase:{status:'covered'}}],'buy','10',false),/data-faction-new-dispatch/);
 });

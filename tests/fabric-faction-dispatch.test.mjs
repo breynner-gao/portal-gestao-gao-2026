@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mountFactionPortal} from '../fabric-faction-portal-v1.mjs';
-import {buildDispatchChoices,factionDispatchInbox} from '../fabric-faction-dispatch-v1.mjs';
+import {buildDispatchChoices,buildMapDispatchChoices,factionDispatchInbox} from '../fabric-faction-dispatch-v1.mjs';
 
 test('o Mapa oferece só saldo apurado, com ficha ativa e posição identificada', ()=>{
  const product=(key,extra)=>({key,name:key,recipe:{id:'recipe-'+key},ready:true,toOrder:4,source:{asOf:'2026-12-14'},...extra});
@@ -34,4 +34,21 @@ test('pedidos para aceite continuam visíveis quando a consulta operacional falh
  });
  assert.match(host.innerHTML,/Receber e aceitar pedido/);
  assert.match(host.innerHTML,/ordens de produção estão indisponíveis/);
+});
+
+test('lista de envio reproduz todas as necessidades do cenário e explica as pendências', ()=>{
+ const demand={asOf:'2026-12-09',scenario:'projection',rows:[
+  {reference:'2596',name:'Calça',quantity:156},{reference:'2582',name:'Toalha',quantity:602},
+  {reference:'3127',name:'Cobertor',quantity:482}]};
+ const recipe={id:'ficha',product_reference:'2596',active:true,consumption_m_per_piece:.5,fabric_id:'tecido'};
+ const state={recipes:[recipe],fabric:[{id:'tecido',active:true}],items:[],orders:[]};
+ const [pants,towel,blanket]=buildMapDispatchChoices(demand,state,()=>20);
+ assert.equal(pants.max,156);
+ assert.equal(pants.recipe_id,'ficha');
+ assert.equal(towel.max,602);
+ assert.match(towel.reason,/Ficha técnica/);
+ assert.equal(blanket.max,482);
+ assert.match(blanket.reason,/Ficha técnica/);
+ assert.equal(buildMapDispatchChoices(demand,{...state,recipes:[recipe,{...recipe,id:'outra'}]},()=>20)[0].reason,
+  'Mais de uma ficha técnica ativa. Confira a ficha.');
 });

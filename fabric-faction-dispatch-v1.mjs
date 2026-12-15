@@ -45,6 +45,21 @@ export function buildDispatchChoices(rows, items, orders, priceForRecipe) {
     }));
 }
 
+export function buildMapDispatchChoices(demand, state, priceForRecipe, includes=()=>true) {
+  const activeFabrics=new Set(state.fabric.filter(fabric=>fabric.active).map(fabric=>fabric.id));
+  const rows=demand.rows.map(row=>{
+    const recipes=state.recipes.filter(recipe=>recipe.active&&String(recipe.product_reference)===row.reference&&
+      Number(recipe.consumption_m_per_piece)>0&&activeFabrics.has(recipe.fabric_id));
+    const recipe=recipes.length===1&&includes(row.reference)?recipes[0]:null;
+    return {key:row.reference,name:row.name,ready:true,recipe,toOrder:row.quantity,source:{asOf:demand.asOf},
+      reason:!includes(row.reference)?'Referência fora da previsão de facção':
+        recipes.length>1?'Mais de uma ficha técnica ativa. Confira a ficha.':
+        !recipe?'Ficha técnica ativa com tecido vinculado pendente':'Posição ou quantidade a conferir'};
+  });
+  const eligible=new Map(buildDispatchChoices(rows,state.items,state.orders,priceForRecipe).map(row=>[row.reference,row]));
+  return rows.map(row=>eligible.get(row.key)||{reference:row.key,name:row.name,max:row.toOrder,reason:row.reason});
+}
+
 export function bindDispatchActions(host, orders, rpc, refresh) {
   for (const form of host.querySelectorAll('[data-faction-respond]')) {
     const order = orders.find(item=>item.id===form.dataset.factionRespond);
@@ -88,7 +103,7 @@ export function factionDispatchInbox(orders) {
     dispatchHistoryMarkup(order)+'</section>').join('');
 }
 
-export function bindGaoDispatch({state,rpc,reload,choices,draw}) {
+export function bindGaoDispatch({state,rpc,reload,demand,choices,draw}) {
   let current;
   const refresh = async () => {
     await reload();
@@ -122,13 +137,17 @@ export function bindGaoDispatch({state,rpc,reload,choices,draw}) {
     finally{delete dialog.dataset.saving;controls.forEach(control=>{control.disabled=false;});}
   }
 
-  async function submitOrder(dialog, form, fields) {
+  async function submitOrder(dialog, form, fields, original) {
     const refs=fields.getAll('reference');
-    const byRef=new Map(choices().map(row=>[row.reference,row]));
+    const current=demand();
+    if(!current||current.scenario!==original.scenario||current.asOf!==original.asOf) {
+      throw Error('A visão ou a posição do Mapa mudou. Reabra a lista antes de enviar.');
+    }
+    const byRef=new Map(choices(current).map(row=>[row.reference,row]));
     const selection=refs.map((ref)=>{
       const row=byRef.get(ref);
       const quantity=Number(fields.get('quantity-'+ref));
-      if(!row || !Number.isSafeInteger(quantity) || quantity<1 || quantity>row.max) {
+      if(!row || row.reason || !Number.isSafeInteger(quantity) || quantity<1 || quantity>row.max) {
         throw Error('O saldo mudou ou a quantidade é inválida. Confira a referência '+ref+'.');
       }
       return {...row,quantity};
@@ -153,10 +172,11 @@ export function bindGaoDispatch({state,rpc,reload,choices,draw}) {
   function send(selected) {
     if(!state.canOperateFaction)throw Error('Seu perfil não pode enviar pedidos à facção.');
     const dialog=modal('Autorizar e enviar à facção');
-    const data=choices();
+    const original=demand();
+    const data=original?choices(original):[];
     const content=dialog.querySelector('[data-dispatch-content]');
     if(!data.length){
-      content.textContent='Nenhuma referência com saldo apurado e ficha técnica ativa. Atualize o Mapa ou confira as fichas técnicas.';
+      content.textContent='Nenhuma referência com saldo a pedir nesta visão do Mapa.';
       return;
     }
     const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
@@ -184,14 +204,17 @@ export function bindGaoDispatch({state,rpc,reload,choices,draw}) {
         <label>Conta que vai receber o pedido<input name="email" type="email" maxlength="254" placeholder="E-mail de acesso ao Portal" required></label>
         <label>Prazo de entrega<input name="due" type="date" min="${today}" required></label>
       </div>
-      <small>O pedido usa o saldo da posição atual. O aceite aparece em Pedidos recebidos na conta informada.</small>
+      <small><strong>${original.scenario==='projection'?'Projeção com movimentações':'Compra pela posição atual'}</strong> ·
+        ${data.length} referências · ${data.filter(row=>!row.reason).length} prontas para envio.
+        O aceite aparece em Pedidos recebidos na conta informada.</small>
       <label>Buscar referência ou peça <input type="search" data-dispatch-search></label>
       <div class="fw-dispatch-list">${data.map(row=>`<div class="fw-dispatch-row" data-dispatch-row>
-        <label class="fw-dispatch-choice"><input type="checkbox" name="reference" value="${esc(row.reference)}" ${row.reference===selected?'checked':''}>
+        <label class="fw-dispatch-choice"><input type="checkbox" name="reference" value="${esc(row.reference)}"
+          ${row.reason?'disabled':row.reference===selected?'checked':''}>
           <span><strong>${esc(row.reference)} · ${esc(row.name)}</strong><small>Saldo a pedir ${esc(row.max)} pç</small></span>
         </label>
-        <label>Enviar (pç)<input type="number" name="quantity-${esc(row.reference)}" value="${esc(row.max)}"
-          min="1" max="${esc(row.max)}" step="1" required aria-label="Quantidade ${esc(row.reference)}" ${row.reference===selected?'':'disabled'}></label>
+        ${row.reason?`<small>${esc(row.reason)}</small>`:`<label>Enviar (pç)<input type="number" name="quantity-${esc(row.reference)}" value="${esc(row.max)}"
+          min="1" max="${esc(row.max)}" step="1" required aria-label="Quantidade ${esc(row.reference)}" ${row.reference===selected?'':'disabled'}></label>`}
       </div>`).join('')}</div>
       <div class="fw-dispatch-footer"><output data-dispatch-total aria-live="polite"></output>
         <button type="submit">Confirmar envio à facção</button></div>
@@ -218,7 +241,7 @@ export function bindGaoDispatch({state,rpc,reload,choices,draw}) {
         row.hidden=!row.querySelector('[name=reference]').checked&&!row.textContent.toLocaleLowerCase('pt-BR').includes(query);
       }
     };
-    form.onsubmit=event=>{event.preventDefault();const fields=new FormData(form);return loading(dialog,()=>submitOrder(dialog,form,fields));};
+    form.onsubmit=event=>{event.preventDefault();const fields=new FormData(form);return loading(dialog,()=>submitOrder(dialog,form,fields,original));};
   }
 
   async function track() {

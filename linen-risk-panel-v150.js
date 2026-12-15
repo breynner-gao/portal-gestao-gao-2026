@@ -1,5 +1,5 @@
 import { isClientReport, normalizeClientReport, dimensionByClient } from './linen-client-dimension-v1.mjs?v=6';
-import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames } from './linen-consolidated-purchase-v1.mjs?v=5';
+import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames } from './linen-consolidated-purchase-v1.mjs?v=6';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
 import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listMovementItems, parseDelimitedRows, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=234';
@@ -1018,6 +1018,13 @@ function render() {
         canDispatch:window.GAO_FACTION_CAN_SEND===true,
         purchase:purchaseScenario==='projection' ? consolidatedPurchase({...row,programmed},'projection') : positionPurchase};
     }) : [];
+  window.GAO_FACTION_MAP_DEMAND = {
+    scenario:purchaseScenario,
+    asOf:mapReport?.as_of || state.asOf,
+    rows:mapRows.filter(row=>row.purchase.status==='buy').map(row=>({
+      reference:String(row.product),name:row.name,quantity:row.purchase.quantityToBuy
+    }))
+  };
   window.GAO_LINEN_SOURCE_UPDATED_AT = mapReport ? null : state.cloudUpdatedAt || null;
   window.GAO_LINEN_NEED_SNAPSHOT = mapRows.map(row=>{
     const p=row.positionPurchase;

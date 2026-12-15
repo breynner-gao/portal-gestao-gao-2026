@@ -12,7 +12,7 @@ test('seleção de arquivo continua funcionando depois de uma atualização da t
   const heading={querySelector:()=>({})};
   const host={querySelector:()=>heading};
   const document={activeElement:{},querySelector:selector=>({'#gao-linen-risk-shell':shell,'.page-stack .data-panel':host,'#lr150-file':currentInput}[selector]||null),querySelectorAll:()=>[]};
-  const context={document,route:()=>true,state:{rows:[],baseRows:[]},br:String,dateBr:String,window:{},currentClientReport:()=>null,legacyHasClientRows:()=>false,decisionPreferences:null,panel:()=>'',mountTextileSubmenu:()=>{},hideLegacyDimensioningForm:()=>{},readRfidFile:()=>reads++,syncSharedSnapshot:()=>{}};
+  const context={document,purchaseScenario:'position',route:()=>true,state:{rows:[],baseRows:[]},br:String,dateBr:String,window:{},currentClientReport:()=>null,legacyHasClientRows:()=>false,decisionPreferences:null,panel:()=>'',mountTextileSubmenu:()=>{},hideLegacyDimensioningForm:()=>{},readRfidFile:()=>reads++,syncSharedSnapshot:()=>{}};
   const render=source.slice(source.indexOf('function render() {'),source.indexOf('async function mount()'));
   const bind=source.slice(source.indexOf('function bindIdealInputs() {'),source.indexOf('function hideLegacyDimensioningForm'));
   const api=runInNewContext(render+bind+';({render,bind})',context);

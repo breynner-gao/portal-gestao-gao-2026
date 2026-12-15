@@ -1,4 +1,4 @@
-import {bindGaoDispatch,buildDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=2';
+import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=3';
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=5';
 import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=9';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
@@ -1819,7 +1819,8 @@ function dispatchPrice(recipe){
 }
 bindGaoDispatch({
  state,rpc,reload,draw:render,
- choices:()=>buildDispatchChoices(buying.model().rows,state.items,state.orders,dispatchPrice)
+ demand:()=>window.GAO_FACTION_MAP_DEMAND,
+ choices:map=>buildMapDispatchChoices(map,state,dispatchPrice,forecastIncluded)
 });
 new MutationObserver(mount).observe(document.documentElement,{childList:true,subtree:true});
 setInterval(mount,900);
