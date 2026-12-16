@@ -6,7 +6,7 @@
 <main><h1>Ficha técnica no envio à facção</h1><p>Prévia local com dados fictícios. Não envia pedidos nem altera o banco do Portal.</p>
 <p>Abra o pedido, escolha uma referência pendente e cadastre sua ficha sem perder o preenchimento.</p>
 <button data-faction-new-dispatch="A">Autorizar e enviar à facção</button>
-<details><summary>Controles de teste</summary><button id="fail-save">Simular falha ao salvar ficha</button> <button id="change-map">Simular mudança da posição</button><pre id="test-log" aria-live="polite"></pre></details></main>
+<details><summary>Controles de teste</summary><button id="fail-save">Simular falha ao salvar ficha</button> <button id="fail-send">Simular falha no envio</button> <button id="lost-send">Simular resposta perdida após envio</button> <button id="change-map">Simular mudança da posição</button><pre id="test-log" aria-live="polite"></pre></details></main>
 <div id="gao-linen-risk-shell"></div><nav class="gao-textile-subnav"></nav>
 <script>
 location.hash='enxoval-tecidos';
@@ -20,9 +20,12 @@ const tables={fabric_catalog:[{id:'f',code:'TEC-01',name:'Sarja teste',active:tr
  {id:'repair',product_reference:'C',product_name:'Lençol teste com tecido inativo',fabric_id:'old',active:true,consumption_m_per_piece:1},
  {id:'duplicate-1',product_reference:'D',product_name:'Toalha teste com duas fichas',fabric_id:'f',active:true,consumption_m_per_piece:1},
  {id:'duplicate-2',product_reference:'D',product_name:'Toalha teste com duas fichas',fabric_id:'f',active:true,consumption_m_per_piece:1}]};
-let failSave=false;
+let failSave=false,failSend=false,lostSend=false;
+const sent=new Map();
 const log=value=>document.querySelector('#test-log').textContent+=JSON.stringify(value,null,2)+'\n';
 document.querySelector('#fail-save').onclick=()=>{failSave=true;log('Próxima gravação falhará.');};
+document.querySelector('#fail-send').onclick=()=>{failSend=true;log('Próximo envio falhará.');};
+document.querySelector('#lost-send').onclick=()=>{lostSend=true;log('Resposta do próximo envio será perdida; nova tentativa deve reutilizar o registro.');};
 document.querySelector('#change-map').onclick=()=>{window.GAO_FACTION_MAP_DEMAND={...window.GAO_FACTION_MAP_DEMAND,asOf:'2026-12-16'};log('Posição alterada.');};
 window.fetch=async(url,options={})=>{
  const u=new URL(url,location.href);if(u.hostname!=='fquzuxdqvhecijjuxbmg.supabase.co')throw Error('Somente banco fictício nesta prévia.');
@@ -31,7 +34,13 @@ window.fetch=async(url,options={})=>{
  if(table==='memberships')result=[{organization_id:'test-org',organizations:{active:true,kind:'gao'}}];
  else if(u.pathname.includes('/rpc/')){
   if(table==='fabric_user_has_permission')result=body.p_permission_code!=='textiles.inventory.manage'||!new URLSearchParams(location.search).has('readonly');
-  else if(table==='fabric_faction_dispatch_send'){log({simulated:true,pedido:body});result={id:'test-order'};}
+  else if(table==='fabric_faction_dispatch_send'){
+   if(failSend){failSend=false;return new Response(JSON.stringify({message:'Falha de teste. Pedido não enviado.'}),{status:503});}
+   await new Promise(resolve=>setTimeout(resolve,400));
+   if(sent.has(body.p_key))result={...sent.get(body.p_key),created:false};
+   else{result={order_id:crypto.randomUUID(),order_number:sent.size+101,created:true};sent.set(body.p_key,result);log({simulated:true,pedido:body,confirmacao:result});}
+   if(lostSend){lostSend=false;return new Response(JSON.stringify({message:'Resposta perdida. Tente novamente sem alterar os dados.'}),{status:503});}
+  }
  }else if(table==='fabric_product_recipes'&&['PATCH','POST'].includes(options.method)){
   if(failSave){failSave=false;return new Response(JSON.stringify({message:'Falha de teste. Nenhuma ficha foi salva.'}),{status:409});}
   const id=u.searchParams.get('id')?.slice(3);const existing=tables.fabric_product_recipes.find(r=>r.id===id);
@@ -41,4 +50,4 @@ window.fetch=async(url,options={})=>{
  }else result=tables[table]||[];
  return new Response(JSON.stringify(result),{status:200,headers:{'Content-Type':'application/json'}});
 };
-</script><script type="module" src="/fabric-workflow-ui-v1.js?v=115"></script></html>
+</script><script type="module" src="/fabric-workflow-ui-v1.js?v=116"></script></html>

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mountFactionPortal} from '../fabric-faction-portal-v1.mjs';
-import {buildDispatchChoices,buildMapDispatchChoices,dispatchRecipeOptions,factionDispatchInbox} from '../fabric-faction-dispatch-v1.mjs';
+import {buildDispatchChoices,buildMapDispatchChoices,dispatchRecipeOptions,factionDispatchInbox,resolveDispatchSelection,matchingDispatchReferences,dispatchReceiptMarkup} from '../fabric-faction-dispatch-v1.mjs';
 
 test('o Mapa oferece só saldo apurado, com ficha ativa e posição identificada', ()=>{
  const product=(key,extra)=>({key,name:key,recipe:{id:'recipe-'+key},ready:true,toOrder:4,source:{asOf:'2026-12-14'},...extra});
@@ -79,4 +79,47 @@ test('lista de envio reproduz todas as necessidades do cenário e explica as pen
  assert.match(blanket.reason,/Ficha técnica/);
  assert.equal(buildMapDispatchChoices(demand,{...state,recipes:[recipe,{...recipe,id:'outra'}]},()=>20)[0].reason,
   'Mais de uma ficha técnica ativa. Confira a ficha.');
+});
+
+test('quantidade pode superar a sugestão sem perder os dados de concorrência da referência',()=>{
+ const row={reference:'A',name:'Calça',max:12,expected_open:7,recipe_id:'r',asOf:'2026-12-16'};
+ const [selected]=resolveDispatchSelection(['A'],()=> '330',[row]);
+ assert.equal(selected.quantity,330);
+ assert.equal(selected.max,12);
+ assert.equal(selected.expected_open,7);
+ assert.equal(selected.recipe_id,'r');
+ assert.equal(resolveDispatchSelection(['A'],()=> '100000',[row])[0].quantity,100000);
+ for(const value of ['',0,-1,1.5,100001,Infinity,'abc'])assert.throws(()=>resolveDispatchSelection(['A'],()=>value,[row]),/peças inteiras/);
+});
+
+test('envio rejeita pendências, repetições, referências removidas e mais de 100 itens',()=>{
+ const rows=[{reference:'A'},{reference:'B',reason:'Sem ficha'}];
+ assert.throws(()=>resolveDispatchSelection([],()=>1,rows),/1 a 100/);
+ assert.throws(()=>resolveDispatchSelection(['A','A'],()=>1,rows),/repetidas/);
+ for(const ref of ['B','C'])assert.throws(()=>resolveDispatchSelection([ref],()=>1,rows),/ficha técnica válida/);
+ assert.throws(()=>resolveDispatchSelection(Array.from({length:101},(_,i)=>String(i)),()=>1,rows),/1 a 100/);
+});
+
+test('busca por referência e peça retorna candidatos para seleção em lote sem confundir a ordem',()=>{
+ const rows=[{reference:'A',name:'Calça'},{reference:'B',name:'Camisa'},{reference:'C',name:'Camisa bloqueada',reason:'Sem ficha'}];
+ assert.deepEqual(matchingDispatchReferences(rows,' camisa '),['B','C']);
+ assert.deepEqual(matchingDispatchReferences(rows,'A'),['A','B','C']);
+ assert.deepEqual(matchingDispatchReferences(rows,'C camisa'),['C']);
+ assert.deepEqual(matchingDispatchReferences(rows,''),['A','B','C']);
+});
+
+test('comprovante distingue sucesso de repetição e escapa destinatário e protocolo',()=>{
+ const rows=[{quantity:330},{quantity:20}];
+ const receipt=dispatchReceiptMarkup({order_id:'<id>',created:true},rows,'<script>','2026-12-28');
+ assert.match(receipt,/Pedido enviado com sucesso!/);
+ assert.match(receipt,/2 referências · 350 peças/);
+ assert.match(receipt,/28\/12\/2026/);
+ assert.match(receipt,/&lt;script&gt;/);
+ assert.match(receipt,/&lt;id&gt;/);
+ assert.doesNotMatch(receipt,/<script>|<id>/);
+ const retry=dispatchReceiptMarkup({order_id:'id',created:false},rows,'faccao@example.invalid','2026-12-28');
+ assert.match(retry,/Pedido já confirmado/);
+ assert.match(retry,/nenhum pedido duplicado/);
+ const confirmed=dispatchReceiptMarkup({order_id:'id',created:true,piece_count:351,item_count:2},rows,'faccao@example.invalid','2026-12-28');
+ assert.match(confirmed,/2 referências · 351 peças/);
 });
