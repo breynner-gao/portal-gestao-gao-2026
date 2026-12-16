@@ -58,17 +58,24 @@ const pieces=value=>Number.isFinite(value) ? format(value)+' pç' : '—';
 const cell=(label,value)=>`<span><b>${label}</b>${value}</span>`;
 const normalizeSearch=value=>String(value??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
-export function purchaseResults(rows,filter,search,canEdit){
+export const purchaseCategory=row=>String(row.category??'').trim()||'Sem categoria';
+export const purchaseCategories=rows=>[...new Set(rows.map(purchaseCategory))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+
+export function filteredPurchaseRows(rows,filter='all',search='',category=''){
   const query=normalizeSearch(search);
   const priority=['buy','review','none'];
-  const displayed=rows.filter(row=>(filter==='all'||row.purchase.status===filter)
+  return rows.filter(row=>(!category||purchaseCategory(row)===category)&&(filter==='all'||row.purchase.status===filter)
     && normalizeSearch(row.product+' '+row.name).includes(query)).sort((a,b)=>
     priority.indexOf(a.purchase.status)-priority.indexOf(b.purchase.status)
     || (b.purchase.quantityToBuy??0)-(a.purchase.quantityToBuy??0)
     || a.name.localeCompare(b.name,'pt-BR'));
+}
+
+export function purchaseResults(rows,filter,search,canEdit,{category='',selected=new Set(),busy=false}={}){
+  const displayed=filteredPurchaseRows(rows,filter,search,category);
   if (!displayed.length) return '<p role="status">Nenhuma peça para este filtro.</p>';
   return `<div class="lr150-table-wrap"><table class="lr150-purchase-table">
-    <thead><tr><th>Peça</th><th>Estoques por local</th><th>Trocas</th><th>Decisão</th></tr></thead>
+    <thead><tr>${canEdit?'<th class="lr150-select-column" scope="col">Selecionar</th>':''}<th scope="col">Peça</th><th scope="col">Categoria</th><th scope="col">Estoques por local</th><th scope="col">Trocas</th><th scope="col">Decisão</th></tr></thead>
     <tbody>${displayed.map(row=>{
       const p=row.purchase;
       const ratio=stock=>row.daily>0&&stock!=null ? format(stock/row.daily,2) : '—';
@@ -79,7 +86,9 @@ export function purchaseResults(rows,filter,search,canEdit){
       const decision=p.status==='buy'
         ? `${p.scenario==='projection'?'Compra projetada':'Comprar'} ${pieces(p.quantityToBuy)}` : labels[p.status];
       return `<tr>
-        <td><strong>${esc(row.name)}</strong><small>${esc(row.product)} · ${esc(row.category)}</small></td>
+        ${canEdit?`<td class="lr150-select-column"><input type="checkbox" data-linen-map-select="${esc(row.product)}" aria-label="Selecionar ${esc(row.name)} (${esc(row.product)})" ${selected.has(String(row.product))?'checked':''} ${busy?'disabled':''}></td>`:''}
+        <td class="lr150-map-piece"><strong>${esc(row.name)}</strong><small>${esc(row.product)}</small></td>
+        <td class="lr150-map-category"><span>${esc(purchaseCategory(row))}</span></td>
         <td><div class="lr150-data-grid">
           ${cell('Cliente',pieces(row.clientStock))}
           ${Object.entries(stockLabels).map(([key,label])=>cell(label,pieces(row.stockAtLocations[key]))).join('')}

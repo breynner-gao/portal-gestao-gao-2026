@@ -1,5 +1,6 @@
 import { isClientReport, normalizeClientReport, dimensionByClient } from './linen-client-dimension-v1.mjs?v=6';
-import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames } from './linen-consolidated-purchase-v1.mjs?v=6';
+import { aggregatePurchaseRow, consolidatedPurchase, purchaseCsv, purchaseResults, purchaseSummary, scenarioNames, filteredPurchaseRows, purchaseCategories } from './linen-consolidated-purchase-v1.mjs?v=7';
+import {mapToolsMarkup,bindMapTools,idealBulkPayload,saveIdealBulk} from './linen-map-tools-v1.mjs?v=1';
 import {normalizeImportedLinenRows,formatLinenCsvValue} from './linen-number-v1.mjs?v=3';
 import { prepareWeeklyStock } from './linen-weekly-stock-v1.mjs?v=4';
 import { applyFactionToRows, buildFactionMap, buildPendingProductionCoverage, applyPendingProductionCoverage, factionQuantityFor, listMovementItems, parseDelimitedRows, summarizeDimensioning, summarizeRows, applyIdealReferences, idealReferenceKey } from './linen-risk-rules-v150.mjs?v=234';
@@ -244,6 +245,28 @@ let purchaseScenario = 'position';
 let clientSearch = '';
 let clientSaving = false;
 let clientAsOf = '';
+let mapCategory='',mapIdealValue='',mapSelectionContext='';
+const mapSelected=new Set();
+const mapOptions=()=>({category:mapCategory,selected:mapSelected,value:mapIdealValue,busy:idealSaving,canEdit:state.cloudCanWrite});
+const scopedMapRows=rows=>filteredPurchaseRows(rows,'all',clientSearch,mapCategory);
+
+async function applyMapIdeals(rows,value){
+  if(idealSaving||!mapSelected.size)return;
+  const selected=new Set(mapSelected);
+  mapIdealValue=value;
+  idealSaving=true;idealRevision++;render();
+  try{
+    const context=await cloudContext();
+    if(!context.canWrite)throw Error('Seu perfil não pode salvar metas de trocas.');
+    const payload=idealBulkPayload(rows,selected,value,context.organizationId);
+    const saved=await saveIdealBulk({payload,url:SUPABASE_URL,key:SUPABASE_KEY,token:context.token});
+    for(const [key,ideal] of saved)idealReferences.set(key,ideal);
+    recalculateIdealDecisions();
+    idealMessage=`Meta de ${br(payload[0].ideal,1)} trocas salva para ${saved.size} ${saved.size===1?'peça':'peças'}. Necessidades recalculadas.`;
+    mapSelected.clear();
+  }catch(error){idealMessage=error.message;}
+  finally{idealSaving=false;render();}
+}
 
 function legacyHasClientRows() {
   const ids = state.baseRows.map(row => String(row.produtoId || '').trim()).filter(Boolean);
@@ -302,6 +325,13 @@ async function saveClientReport(rows, fileName) {
 function consolidatedMapPanel(report, rows) {
   const date=report?.as_of || state.asOf;
   const file=report?.file_name || state.fileName;
+  const context=[state.cloudOrgId,date,file].join('|');
+  if(context!==mapSelectionContext){mapSelected.clear();mapSelectionContext=context;}
+  const available=new Set(rows.map(row=>String(row.product)));
+  for(const key of mapSelected)if(!available.has(key))mapSelected.delete(key);
+  if(!purchaseCategories(rows).includes(mapCategory))mapCategory='';
+  if(!state.cloudCanWrite)mapSelected.clear();
+  const scoped=scopedMapRows(rows);
   return `<section class="lr150-category-report" aria-label="Mapa de necessidade consolidado">
     <h3>Mapa de peças, trocas e necessidade</h3>
     <p>Todos os clientes em uma lista, com uma linha por referência.${date?' Posição de '+esc(dateBr(date)):''}${file?' · '+esc(file):''}</p>
@@ -321,15 +351,16 @@ function consolidatedMapPanel(report, rows) {
     <p>${purchaseScenario==='position'
       ? 'A compra considera o estoque já disponível na posição e as peças em andamento.'
       : 'A projeção usa os totais de envios e recolhimentos a receber por referência.'}</p>
-    ${purchaseSummary(rows,purchaseFilter,purchaseScenario)}
+    ${purchaseSummary(scoped,purchaseFilter,purchaseScenario)}
     <div class="lr150-purchase-tools"><label>Buscar peça ou referência <input id="lr150-client-search" type="search" value="${esc(clientSearch)}"></label>
       ${state.coverageReady&&window.GAO_FACTION_CAN_SEND ? '<button type="button" data-faction-new-dispatch>Autorizar e enviar à facção</button>' : ''}
       <button type="button" data-faction-track-dispatch>Pedidos da facção</button>
-      <button id="lr150-export-purchases" type="button" class="lr150-export" ${rows.some(row=>row.purchase.status==='buy')?'':'disabled'}>${purchaseScenario==='projection'?'Exportar projeção':'Exportar lista de compras'}</button>
+      <button id="lr150-export-purchases" type="button" class="lr150-export" ${scoped.some(row=>row.purchase.status==='buy')?'':'disabled'}>${purchaseScenario==='projection'?'Exportar projeção':'Exportar lista de compras'}</button>
 
     </div>
     <p>Vermelho até 6 trocas completas · Amarelo com 7 · Verde a partir de 8</p>
-    <div data-client-dimension-results>${purchaseResults(rows,purchaseFilter,clientSearch,state.cloudCanWrite)}</div>
+    ${mapToolsMarkup(rows,mapOptions())}
+    <div data-client-dimension-results>${purchaseResults(rows,purchaseFilter,clientSearch,state.cloudCanWrite,mapOptions())}</div>
     <details><summary>Regra de compra</summary>
       <p>As trocas atuais dividem o estoque útil pela média diária. A meta cadastrada vale para o total. A reserva GAO equivale a 2 trocas. A compra usa a maior falta e desconta as peças em andamento uma vez. Na projeção, o saldo da reserva deduz os envios previstos e soma os recolhimentos informados ainda fora do estoque. A lista de compra usa a posição atual.</p>
     </details>
@@ -834,6 +865,7 @@ ${state.dimensionView === 'imports' ? `
 
 function bindIdealInputs() {
   document.querySelectorAll('.lr150-ideal-input').forEach(input => {
+    input.disabled=idealSaving;
     input.addEventListener('change', editIdealReference);
     input.addEventListener('keydown', event => {
       if (event.key !== 'Enter') return;
@@ -844,6 +876,23 @@ function bindIdealInputs() {
 }
 
 function bind(mapRows) {
+  const bindMap=()=>{
+    const root=document.querySelector('[aria-label="Mapa de necessidade consolidado"]');
+    if(root)bindMapTools(root,{rows:mapRows,filter:purchaseFilter,search:clientSearch,...mapOptions(),
+      onCategory:value=>{mapCategory=value;refreshMapDisplay();},
+      onValue:value=>{mapIdealValue=value;},onSave:value=>applyMapIdeals(mapRows,value)});
+  };
+  const bindPurchaseFilters=()=>document.querySelectorAll('[data-consolidated-filter]').forEach(button=>{
+    button.onclick=()=>{purchaseFilter=button.dataset.consolidatedFilter;render();};
+  });
+  const refreshMapDisplay=()=>{
+    document.querySelector('[data-client-dimension-results]').innerHTML=purchaseResults(mapRows,purchaseFilter,clientSearch,state.cloudCanWrite,mapOptions());
+    const summary=document.querySelector('.lr150-purchase-summary');
+    if(summary)summary.outerHTML=purchaseSummary(scopedMapRows(mapRows),purchaseFilter,purchaseScenario);
+    const exportButton=document.querySelector('#lr150-export-purchases');
+    if(exportButton)exportButton.disabled=!scopedMapRows(mapRows).some(row=>row.purchase.status==='buy');
+    bindPurchaseFilters();bindIdealInputs();bindMap();
+  };
   document.querySelectorAll('[data-purchase-scenario]').forEach(button => {
     button.onclick = () => {
       if (purchaseScenario===button.dataset.purchaseScenario) return;
@@ -852,14 +901,11 @@ function bind(mapRows) {
       render();
     };
   });
-  document.querySelectorAll('[data-consolidated-filter]').forEach(button => {
-    button.onclick = () => { purchaseFilter = button.dataset.consolidatedFilter; render(); };
-  });
+  bindPurchaseFilters();bindMap();
   const search = document.querySelector('#lr150-client-search');
   if (search) search.oninput = () => {
     clientSearch = search.value;
-    document.querySelector('[data-client-dimension-results]').innerHTML = purchaseResults(mapRows,purchaseFilter,clientSearch,state.cloudCanWrite);
-    bindIdealInputs();
+    refreshMapDisplay();
   };
   const exportCsv=(csv,name)=>{
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -870,7 +916,7 @@ function bind(mapRows) {
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   const exportPurchases = document.querySelector('#lr150-export-purchases');
-  if (exportPurchases) exportPurchases.onclick=()=>exportCsv(purchaseCsv(mapRows,purchaseScenario),
+  if (exportPurchases) exportPurchases.onclick=()=>exportCsv(purchaseCsv(scopedMapRows(mapRows),purchaseScenario),
     purchaseScenario==='projection'?'projecao-com-movimentacoes':'lista-compras-posicao-atual');
   const clientDate = document.querySelector('#lr150-client-asof');
   if (clientDate) clientDate.onchange = () => { clientAsOf = clientDate.value; };
@@ -1105,6 +1151,21 @@ css.textContent += `
 }
 `;
 document.head.appendChild(css);
+css.textContent+=`
+.lr150-map-tools{display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:12px;margin:12px 0;background:#f3f8fd;border:1px solid #c7dced;border-radius:8px}
+.lr150-map-tools>label,.lr150-map-tools form label{display:grid;gap:5px;font-weight:750;font-size:12px}
+.lr150-map-tools select,.lr150-map-tools input[type=number]{border:1px solid #a9c8df;border-radius:6px;background:#fff;color:#082d52;padding:8px;font:inherit;box-sizing:border-box}
+.lr150-map-tools select{min-width:175px;max-width:250px}.lr150-map-tools input[type=number]{width:96px}
+.lr150-map-tools form,.lr150-map-pick{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:0}
+.lr150-map-pick{align-items:center;flex:1}.lr150-map-pick label{display:flex;align-items:center;gap:6px;min-height:36px;font-size:12px}
+.lr150-map-tools button{border:1px solid #a9c8df;border-radius:6px;padding:9px;background:#fff;color:#164b73;font:inherit;font-weight:750;cursor:pointer}
+.lr150-map-tools button[type=submit]{background:#3188cc;border-color:#3188cc;color:#fff}.lr150-map-tools button:disabled{opacity:.5;cursor:default}
+.lr150-map-tools output{font-size:12px;color:#315675}.lr150-map-tools input[type=checkbox],.lr150-select-column input{width:18px;height:18px;accent-color:#3188cc}
+.lr150-purchase-table .lr150-select-column{width:55px;text-align:center}.lr150-map-category{width:125px;overflow-wrap:anywhere}.lr150-map-category>span{display:inline-block;border:1px solid #c8deee;border-radius:6px;padding:5px 7px;background:#f0f7fc;font-size:11px;font-weight:750}
+.lr150-map-piece{min-width:155px;width:180px}.lr150-purchase-table .lr150-data-grid span,.lr150-purchase-table .lr150-data-grid b{white-space:normal;overflow-wrap:normal}
+@media(min-width:681px){.lr150-purchase-table{min-width:1350px}.lr150-purchase-table .lr150-data-grid:not(.lr150-data-grid-tight){grid-template-columns:repeat(4,minmax(95px,1fr))}.lr150-purchase-table .lr150-data-grid-tight{grid-template-columns:repeat(2,minmax(110px,1fr))}}
+@media(max-width:680px){.lr150-map-piece,.lr150-map-category{min-width:0;width:auto}}
+`;
 
 let last = '';
 setInterval(() => {
