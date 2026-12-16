@@ -1,4 +1,4 @@
-import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=3';
+import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=4';
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=5';
 import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=9';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
@@ -325,10 +325,11 @@ function fillMaterialLink(code,targetForm=null){
  const note=form.querySelector('[data-fw-consumption-note]');if(note)note.textContent='Consumo vinculado: '+link.consumption+' m/peça • '+link.source.source_sheet+' • linha '+link.source.source_row+'. '+link.resolution_note;
  if(!targetForm)form.scrollIntoView({behavior:'smooth',block:'center'});form.elements.namedItem('fabric_id').focus();
 }
-let recipeDialog=null,recipeDialogOrigin=null,recipeDialogScroll=0;
+let recipeDialog=null,recipeDialogOrigin=null,recipeDialogScroll=0,recipeDialogSaved=null;
+style.textContent+='[data-fw-recipe-dialog] .fw-field input,[data-fw-recipe-dialog] .fw-field select{box-sizing:border-box}[data-fw-recipe-dialog] form .fw-recipe-active{flex-basis:100%;display:flex;flex-direction:row;align-items:center;gap:8px}[data-fw-recipe-dialog] .fw-recipe-active input{width:auto;min-width:0}';
 function closeRecipeDialog(){
  if(!recipeDialog||recipeDialog.dataset.saving==='true')return;
- const dialog=recipeDialog;recipeDialog=null;if(dialog.open)dialog.close();dialog.remove();
+ const dialog=recipeDialog;recipeDialog=null;recipeDialogSaved=null;if(dialog.open)dialog.close();dialog.remove();
  recipeDialogOrigin?.focus?.({preventScroll:true});window.scrollTo({top:recipeDialogScroll,behavior:'instant'});recipeDialogOrigin=null;
 }
 const recipeSearchKey=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/VERMELHA/g,'VERMELHO').replace(/[^A-Z0-9]+/g,' ').replace(/\s+/g,' ').trim();
@@ -362,7 +363,7 @@ function simplifyRecipeDialog(form){
  const fabric=form.elements.namedItem('fabric_id').closest('label'),consumption=form.elements.namedItem('consumption_m_per_piece').closest('label');summary.after(fabric,consumption);
  refreshRecipeSources(form);
 }
-function openRecipeDialog(code,recipeId=null,origin=null){
+function openRecipeDialog(code,recipeId=null,origin=null,options={}){
  if(recipeDialog)return;
  const template=document.createElement('template');template.innerHTML=recipeView();const source=template.content.querySelector('form[data-fw-form="recipe"]');
  const dialog=document.createElement('dialog');dialog.className='fw-recipe-dialog';dialog.setAttribute('data-fw-recipe-dialog','');dialog.setAttribute('aria-labelledby','fw-recipe-dialog-title');
@@ -375,6 +376,14 @@ function openRecipeDialog(code,recipeId=null,origin=null){
   form.dataset.recipeId=r.id;for(const key of ['product_reference','product_name','fabric_id','consumption_m_per_piece','faction_cost_per_piece','label_cost_per_piece','rfid_cost_per_piece','cost_reference_id']){const input=form.elements.namedItem(key);if(input)input.value=r[key]??'';}
   form.elements.namedItem('manual_extras_per_piece').value=Math.max(0,n(r.extras_cost_per_piece)-n(r.label_cost_per_piece)-n(r.rfid_cost_per_piece));
  }else fillMaterialLink(code,form);
+ // The dispatch can contain a reference not yet present in the RFID snapshot.
+ if(!recipeId&&code){form.elements.namedItem('product_reference').value=String(code);if(options.productName)form.elements.namedItem('product_name').value=options.productName;}
+ if(options.allowStatus&&recipeId){
+  const active=state.recipes.find(r=>r.id===recipeId)?.active;
+  form.dataset.editActive='true';
+  form.querySelector('button[type="submit"],button:not([type])').insertAdjacentHTML('beforebegin','<label class="fw-recipe-active"><input type="checkbox" name="active" '+(active?'checked':'')+'> Ficha ativa para novos pedidos</label>');
+ }
+ recipeDialogSaved=options.onSaved||null;
  form.elements.namedItem('product_reference').readOnly=true;
  simplifyRecipeDialog(form);
  dialog.addEventListener('cancel',e=>{e.preventDefault();closeRecipeDialog();});dialog.showModal();form.elements.namedItem('fabric_id').focus();
@@ -383,7 +392,7 @@ async function saveRecipeDialog(form){
  const dialog=form.closest('[data-fw-recipe-dialog]');if(dialog.dataset.saving==='true')return;
  dialog.dataset.saving='true';const error=dialog.querySelector('[data-fw-modal-error]');error.hidden=true;
  const buttons=[...dialog.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
- try{const result=await submit(form);if(result?.[0]?.id)form.dataset.recipeId=result[0].id;await reload();render();dialog.dataset.saving='false';closeRecipeDialog();window.dispatchEvent(new Event('gao-production-updated'));}
+ try{const result=await submit(form);if(result?.[0]?.id)form.dataset.recipeId=result[0].id;await reload();render();const onSaved=recipeDialogSaved;dialog.dataset.saving='false';closeRecipeDialog();window.dispatchEvent(new Event('gao-production-updated'));onSaved?.();}
  catch(err){error.textContent=err.message||String(err);error.hidden=false;}
  finally{dialog.dataset.saving='false';buttons.forEach(b=>b.disabled=false);}
 }
@@ -1314,6 +1323,7 @@ async function createOrder(){
 }
 async function submit(form){
  const d=formData(form),table=form.dataset.fwForm;
+ if(table==='recipe'&&form.dataset.editActive==='true')d.active=d.active==='on';
  if(table==='factionInventory'){
   const lines=[...form.querySelectorAll('[data-inventory-line]')].map(row=>Object.fromEntries(
    [...row.querySelectorAll('input')].map(input=>[input.dataset.field,input.value===''?null:
@@ -1818,7 +1828,7 @@ function dispatchPrice(recipe){
  return meters>0 ? lots.reduce((sum,lot)=>sum+n(lot.quantity_received_m)*n(lot.effective_price_per_m),0)/meters : 0;
 }
 bindGaoDispatch({
- state,rpc,reload,draw:render,
+ state,rpc,reload,draw:render,editRecipe:openRecipeDialog,
  demand:()=>window.GAO_FACTION_MAP_DEMAND,
  choices:map=>buildMapDispatchChoices(map,state,dispatchPrice,forecastIncluded)
 });
