@@ -1,4 +1,4 @@
-import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=4';
+import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=5';
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=5';
 import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=9';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
