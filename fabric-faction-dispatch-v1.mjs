@@ -57,7 +57,19 @@ export function buildMapDispatchChoices(demand, state, priceForRecipe, includes=
         !recipe?'Ficha técnica ativa com tecido vinculado pendente':'Posição ou quantidade a conferir'};
   });
   const eligible=new Map(buildDispatchChoices(rows,state.items,state.orders,priceForRecipe).map(row=>[row.reference,row]));
-  return rows.map(row=>eligible.get(row.key)||{reference:row.key,name:row.name,max:row.toOrder,reason:row.reason});
+  return rows.map(row=>eligible.get(row.key)||{reference:row.key,name:row.name,max:row.toOrder,reason:row.reason,
+    needsRecipe:includes(row.key)&&!row.recipe});
+}
+
+// Reuse existing records, including inactive ones, instead of creating duplicate fichas.
+export function dispatchRecipeOptions(row,state) {
+  if(!state.canManagePurchases||!row.needsRecipe)return [];
+  const existing=state.recipes.filter(recipe=>String(recipe.product_reference)===row.reference);
+  const active=existing.filter(recipe=>recipe.active);
+  const candidates=active.length?active:existing;
+  return candidates.length?candidates.map(recipe=>({id:recipe.id,label:'Editar ficha · '+
+    (state.fabric.find(fabric=>fabric.id===recipe.fabric_id)?.name||'conferir tecido')+
+    (recipe.active?'':' · inativa')})):[{id:'',label:'Cadastrar ficha técnica'}];
 }
 
 export function bindDispatchActions(host, orders, rpc, refresh) {
@@ -103,7 +115,7 @@ export function factionDispatchInbox(orders) {
     dispatchHistoryMarkup(order)+'</section>').join('');
 }
 
-export function bindGaoDispatch({state,rpc,reload,demand,choices,draw}) {
+export function bindGaoDispatch({state,rpc,reload,demand,choices,draw,editRecipe}) {
   let current;
   const refresh = async () => {
     await reload();
@@ -172,7 +184,8 @@ export function bindGaoDispatch({state,rpc,reload,demand,choices,draw}) {
   function send(selected) {
     if(!state.canOperateFaction)throw Error('Seu perfil não pode enviar pedidos à facção.');
     const dialog=modal('Autorizar e enviar à facção');
-    const original=demand();
+    const map=demand();
+    const original=map?{...map}:null;
     const data=original?choices(original):[];
     const content=dialog.querySelector('[data-dispatch-content]');
     if(!data.length){
@@ -192,6 +205,8 @@ export function bindGaoDispatch({state,rpc,reload,demand,choices,draw}) {
       .fw-dispatch-form .fw-dispatch-choice {display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
       .fw-dispatch-choice input {margin-top:.25em}
       .fw-dispatch-choice small {display:block}
+      .fw-dispatch-pending {display:grid;gap:6px}
+      .fw-dispatch-pending button {text-align:left;white-space:normal}
       .fw-dispatch-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
       @media(max-width:520px) {
         .fw-dispatch-form {padding:0 10px 12px}
@@ -204,43 +219,83 @@ export function bindGaoDispatch({state,rpc,reload,demand,choices,draw}) {
         <label>Conta que vai receber o pedido<input name="email" type="email" maxlength="254" placeholder="E-mail de acesso ao Portal" required></label>
         <label>Prazo de entrega<input name="due" type="date" min="${today}" required></label>
       </div>
-      <small><strong>${original.scenario==='projection'?'Projeção com movimentações':'Compra pela posição atual'}</strong> ·
+      <small data-dispatch-ready><strong>${original.scenario==='projection'?'Projeção com movimentações':'Compra pela posição atual'}</strong> ·
         ${data.length} referências · ${data.filter(row=>!row.reason).length} prontas para envio.
         O aceite aparece em Pedidos recebidos na conta informada.</small>
       <label>Buscar referência ou peça <input type="search" data-dispatch-search></label>
-      <div class="fw-dispatch-list">${data.map(row=>`<div class="fw-dispatch-row" data-dispatch-row>
-        <label class="fw-dispatch-choice"><input type="checkbox" name="reference" value="${esc(row.reference)}"
-          ${row.reason?'disabled':row.reference===selected?'checked':''}>
-          <span><strong>${esc(row.reference)} · ${esc(row.name)}</strong><small>Saldo a pedir ${esc(row.max)} pç</small></span>
-        </label>
-        ${row.reason?`<small>${esc(row.reason)}</small>`:`<label>Enviar (pç)<input type="number" name="quantity-${esc(row.reference)}" value="${esc(row.max)}"
-          min="1" max="${esc(row.max)}" step="1" required aria-label="Quantidade ${esc(row.reference)}" ${row.reference===selected?'':'disabled'}></label>`}
-      </div>`).join('')}</div>
+      <div class="fw-dispatch-list"></div>
       <div class="fw-dispatch-footer"><output data-dispatch-total aria-live="polite"></output>
         <button type="submit">Confirmar envio à facção</button></div>
     </form>`;
     const form=content.querySelector('form');
     const format=new Intl.NumberFormat('pt-BR');
     const submit=form.querySelector('[type=submit]');
-    const boxes=[...form.querySelectorAll('[name=reference]')];
+    let boxes=[],stale=false;
+    const list=form.querySelector('.fw-dispatch-list');
+    const search=form.querySelector('[data-dispatch-search]');
+    const filter=()=>{
+      const query=search.value.trim().toLocaleLowerCase('pt-BR');
+      for(const row of list.querySelectorAll('[data-dispatch-row]')){
+        row.hidden=!row.querySelector('[name=reference]').checked&&!row.textContent.toLocaleLowerCase('pt-BR').includes(query);
+      }
+    };
     const summary=()=>{
       const selected=boxes.filter(box=>box.checked);
       const total=selected.reduce((sum,box)=>sum+(form.elements.namedItem('quantity-'+box.value).valueAsNumber||0),0);
       form.querySelector('[data-dispatch-total]').textContent=format.format(selected.length)+' selecionadas · '+format.format(total)+' pç';
-      submit.disabled=!selected.length;
+      submit.disabled=stale||!selected.length;
     };
-    for(const box of boxes)box.onchange=()=>{
-      form.elements.namedItem('quantity-'+box.value).disabled=!box.checked;
+    const renderRows=()=>{
+      const currentMap=demand();
+      if(!currentMap||currentMap.scenario!==original.scenario||currentMap.asOf!==original.asOf){
+        stale=true;
+        submit.disabled=true;
+        form.querySelector('[data-dispatch-ready]').textContent='A visão ou a posição do Mapa mudou. Reabra a lista antes de enviar.';
+        return;
+      }
+      const saved=new Map(boxes.map(box=>[box.value,{checked:box.checked,
+        quantity:form.elements.namedItem('quantity-'+box.value)?.value}]));
+      const scroll=list.scrollTop;
+      const rows=choices(currentMap);
+      list.innerHTML=rows.map(row=>{
+        const previous=saved.get(row.reference);
+        const checked=!row.reason&&(previous?previous.checked:!boxes.length&&row.reference===selected);
+        const quantity=previous?.quantity??row.max;
+        const options=typeof editRecipe==='function'?dispatchRecipeOptions(row,state):[];
+        return `<div class="fw-dispatch-row" data-dispatch-row>
+          <label class="fw-dispatch-choice"><input type="checkbox" name="reference" value="${esc(row.reference)}" ${row.reason?'disabled':checked?'checked':''}>
+            <span><strong>${esc(row.reference)} · ${esc(row.name)}</strong><small>Saldo a pedir ${esc(row.max)} pç</small></span>
+          </label>
+          ${row.reason?`<div class="fw-dispatch-pending"><small>${esc(row.reason)}</small>${options.map(option=>
+            `<button type="button" data-dispatch-recipe-ref="${esc(row.reference)}" data-dispatch-recipe-id="${esc(option.id)}">${esc(option.label)}</button>`).join('')}</div>`:
+            `<label>Enviar (pç)<input type="number" name="quantity-${esc(row.reference)}" value="${esc(quantity)}" min="1" max="${esc(row.max)}" step="1" required aria-label="Quantidade ${esc(row.reference)}" ${checked?'':'disabled'}></label>`}
+        </div>`;
+      }).join('');
+      boxes=[...list.querySelectorAll('[name=reference]')];
+      for(const box of boxes)box.onchange=()=>{
+        const quantity=form.elements.namedItem('quantity-'+box.value);
+        if(quantity)quantity.disabled=!box.checked;
+        filter();
+      };
+      for(const button of list.querySelectorAll('[data-dispatch-recipe-ref]'))button.onclick=()=>{
+        const row=rows.find(row=>row.reference===button.dataset.dispatchRecipeRef);
+        editRecipe(row.reference,button.dataset.dispatchRecipeId||null,button,{
+          productName:row.name,allowStatus:true,
+          onSaved:()=>{
+            if(!dialog.isConnected)return;
+            dialog.querySelector('[role=status]').textContent='Ficha salva. Confira a referência e selecione a quantidade para enviar.';
+            renderRows();
+          }
+        });
+      };
+      form.querySelector('[data-dispatch-ready]').textContent=(original.scenario==='projection'?'Projeção com movimentações':'Compra pela posição atual')+
+        ' · '+rows.length+' referências · '+rows.filter(row=>!row.reason).length+' prontas para envio. O aceite aparece em Pedidos recebidos na conta informada.';
+      summary();filter();list.scrollTop=scroll;
     };
     form.onchange=summary;
     form.oninput=summary;
-    summary();
-    form.querySelector('[data-dispatch-search]').oninput=event=>{
-      const query=event.target.value.trim().toLocaleLowerCase('pt-BR');
-      for(const row of form.querySelectorAll('[data-dispatch-row]')){
-        row.hidden=!row.querySelector('[name=reference]').checked&&!row.textContent.toLocaleLowerCase('pt-BR').includes(query);
-      }
-    };
+    renderRows();
+    search.oninput=filter;
     form.onsubmit=event=>{event.preventDefault();const fields=new FormData(form);return loading(dialog,()=>submitOrder(dialog,form,fields,original));};
   }
 

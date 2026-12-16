@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mountFactionPortal} from '../fabric-faction-portal-v1.mjs';
-import {buildDispatchChoices,buildMapDispatchChoices,factionDispatchInbox} from '../fabric-faction-dispatch-v1.mjs';
+import {buildDispatchChoices,buildMapDispatchChoices,dispatchRecipeOptions,factionDispatchInbox} from '../fabric-faction-dispatch-v1.mjs';
 
 test('o Mapa oferece só saldo apurado, com ficha ativa e posição identificada', ()=>{
  const product=(key,extra)=>({key,name:key,recipe:{id:'recipe-'+key},ready:true,toOrder:4,source:{asOf:'2026-12-14'},...extra});
@@ -11,6 +11,34 @@ test('o Mapa oferece só saldo apurado, com ficha ativa e posição identificada
   [{id:'open',status:'ABERTA'},{id:'closed',status:'CONCLUIDA'}],()=>3
  );
  assert.deepEqual(rows,[{reference:'A',name:'A',max:4,asOf:'2026-12-14',recipe_id:'recipe-A',expected_open:5,planned_price_per_m:3}]);
+});
+
+test('ficha pode ser criada na pendência e só libera a referência após cadastro válido',()=>{
+ const demand={asOf:'2026-12-15',rows:[{reference:'P',name:'Peça',quantity:12}]};
+ const state={canManagePurchases:true,recipes:[],fabric:[{id:'f',active:true}],items:[],orders:[]};
+ const pending=()=>buildMapDispatchChoices(demand,state,()=>5)[0];
+ assert.deepEqual(dispatchRecipeOptions(pending(),state),[{id:'',label:'Cadastrar ficha técnica'}]);
+ state.recipes.push({id:'r',product_reference:'P',active:true,fabric_id:'f',consumption_m_per_piece:0});
+ assert.ok(pending().reason);
+ assert.equal(dispatchRecipeOptions(pending(),state)[0].id,'r');
+ state.recipes[0].consumption_m_per_piece=.8;
+ assert.equal(pending().recipe_id,'r');
+ assert.deepEqual(dispatchRecipeOptions(pending(),state),[]);
+});
+
+test('edição respeita permissão e previsão e reaproveita fichas inativas ou duplicadas',()=>{
+ const row={reference:'P',needsRecipe:true};
+ const state={canManagePurchases:true,fabric:[{id:'f',name:'Sarja'}],recipes:[{id:'r',product_reference:'P',fabric_id:'f',active:false}]};
+ assert.equal(dispatchRecipeOptions(row,state)[0].id,'r');
+ assert.match(dispatchRecipeOptions(row,state)[0].label,/inativa/);
+ assert.deepEqual(dispatchRecipeOptions(row,{...state,canManagePurchases:false}),[]);
+ assert.deepEqual(dispatchRecipeOptions({...row,needsRecipe:false},state),[]);
+ state.recipes=[{...state.recipes[0],active:true},{...state.recipes[0],id:'r2',active:true}];
+ assert.deepEqual(dispatchRecipeOptions(row,state).map(r=>r.id),['r','r2']);
+ const excluded=buildMapDispatchChoices({asOf:'2026-12-15',rows:[{reference:'P',quantity:2}]},
+  {...state,items:[],orders:[]},()=>0,()=>false)[0];
+ assert.equal(excluded.needsRecipe,false);
+ assert.deepEqual(dispatchRecipeOptions(excluded,state),[]);
 });
 
 test('botões da facção aparecem para pedidos aguardando aceite e conteúdo é escapado', ()=>{
