@@ -1,0 +1,44 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<title>SGQ · Ficha técnica no envio à facção · Prévia local</title>
+<style>body{margin:0;background:#edf4fa;color:#123652;font:16px system-ui}main{max-width:840px;margin:40px auto;padding:24px;background:white;border:1px solid #c4d7e6;border-radius:16px}button{font:inherit;cursor:pointer;padding:10px 14px;border:1px solid #a8c5d9;border-radius:8px;background:#e7f3fb;color:#123652}button:disabled{opacity:.6;cursor:default}input,select{font:inherit;padding:9px;border:1px solid #a8c5d9;border-radius:6px}dialog{background:#fff;color:#123652}header{padding:14px}h2{font-size:1.25rem}p[role=status]{padding:0 18px;color:#17533e}#test-log{white-space:pre-wrap;overflow-wrap:anywhere}small{line-height:1.5}</style>
+<main><h1>Ficha técnica no envio à facção</h1><p>Prévia local com dados fictícios. Não envia pedidos nem altera o banco do Portal.</p>
+<p>Abra o pedido, escolha uma referência pendente e cadastre sua ficha sem perder o preenchimento.</p>
+<button data-faction-new-dispatch="A">Autorizar e enviar à facção</button>
+<details><summary>Controles de teste</summary><button id="fail-save">Simular falha ao salvar ficha</button> <button id="change-map">Simular mudança da posição</button><pre id="test-log" aria-live="polite"></pre></details></main>
+<div id="gao-linen-risk-shell"></div><nav class="gao-textile-subnav"></nav>
+<script>
+location.hash='enxoval-tecidos';
+window.GAO_AUTH_READY=Promise.resolve();window.GAO_AUTH_SESSION={access_token:'local-test-only',user:{id:'local-user'}};
+window.GAO_FACTION_MAP_DEMAND={scenario:'projection',asOf:'2026-12-15',rows:[
+ {reference:'A',name:'Calça teste pronta',quantity:12},{reference:'B',name:'Camisa teste sem ficha',quantity:8},
+ {reference:'C',name:'Lençol teste com tecido inativo',quantity:6},{reference:'D',name:'Toalha teste com duas fichas',quantity:5}]};
+const tables={fabric_catalog:[{id:'f',code:'TEC-01',name:'Sarja teste',active:true,homologated:true},
+ {id:'old',code:'TEC-02',name:'Tecido teste inativo',active:false}],fabric_product_recipes:[
+ {id:'ready',product_reference:'A',product_name:'Calça teste pronta',fabric_id:'f',active:true,consumption_m_per_piece:1},
+ {id:'repair',product_reference:'C',product_name:'Lençol teste com tecido inativo',fabric_id:'old',active:true,consumption_m_per_piece:1},
+ {id:'duplicate-1',product_reference:'D',product_name:'Toalha teste com duas fichas',fabric_id:'f',active:true,consumption_m_per_piece:1},
+ {id:'duplicate-2',product_reference:'D',product_name:'Toalha teste com duas fichas',fabric_id:'f',active:true,consumption_m_per_piece:1}]};
+let failSave=false;
+const log=value=>document.querySelector('#test-log').textContent+=JSON.stringify(value,null,2)+'\n';
+document.querySelector('#fail-save').onclick=()=>{failSave=true;log('Próxima gravação falhará.');};
+document.querySelector('#change-map').onclick=()=>{window.GAO_FACTION_MAP_DEMAND={...window.GAO_FACTION_MAP_DEMAND,asOf:'2026-12-16'};log('Posição alterada.');};
+window.fetch=async(url,options={})=>{
+ const u=new URL(url,location.href);if(u.hostname!=='fquzuxdqvhecijjuxbmg.supabase.co')throw Error('Somente banco fictício nesta prévia.');
+ const table=u.pathname.split('/').pop(),body=options.body?JSON.parse(options.body):null;
+ let result=[];
+ if(table==='memberships')result=[{organization_id:'test-org',organizations:{active:true,kind:'gao'}}];
+ else if(u.pathname.includes('/rpc/')){
+  if(table==='fabric_user_has_permission')result=body.p_permission_code!=='textiles.inventory.manage'||!new URLSearchParams(location.search).has('readonly');
+  else if(table==='fabric_faction_dispatch_send'){log({simulated:true,pedido:body});result={id:'test-order'};}
+ }else if(table==='fabric_product_recipes'&&['PATCH','POST'].includes(options.method)){
+  if(failSave){failSave=false;return new Response(JSON.stringify({message:'Falha de teste. Nenhuma ficha foi salva.'}),{status:409});}
+  const id=u.searchParams.get('id')?.slice(3);const existing=tables.fabric_product_recipes.find(r=>r.id===id);
+  const record={active:true,...existing,...body,id:id||crypto.randomUUID()};
+  if(existing)Object.assign(existing,record);else tables.fabric_product_recipes.push(record);
+  log({fichaSalva:record});result=[record];
+ }else result=tables[table]||[];
+ return new Response(JSON.stringify(result),{status:200,headers:{'Content-Type':'application/json'}});
+};
+</script><script type="module" src="/fabric-workflow-ui-v1.js?v=115"></script></html>
