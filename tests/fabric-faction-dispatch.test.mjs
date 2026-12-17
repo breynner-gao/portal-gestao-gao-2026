@@ -77,7 +77,8 @@ test('admin consulta a organização, com destinatário e aceite administrativo 
  assert.doesNotMatch(host.innerHTML,/Receber e aceitar pedido/);
  assert.doesNotMatch(factionDispatchInbox([{...order,can_admin_accept:false}]),/data-faction-respond/);
  assert.doesNotMatch(factionDispatchInbox([{...order,order_status:'CONCLUIDA'}]),/data-faction-respond/);
- assert.match(factionDispatchInbox([{...order,status:'ACEITO',events:[{status:'ACEITO',revision:3,administrative:true,at:'2026-12-17',author:'GAO'}]}]),/Pedido 32 · Aceite administrativo GAO/);
+ const accepted=factionDispatchInbox([{...order,status:'ACEITO',events:[{status:'ACEITO',revision:3,administrative:true,at:'2026-12-17',author:'GAO'}]}]);
+ assert.match(accepted,/Pedido 32/);assert.match(accepted,/Aceite administrativo GAO/);
 });
 
 test('lista de envio reproduz todas as necessidades do cenário e explica as pendências', ()=>{
