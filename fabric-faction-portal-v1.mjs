@@ -1,4 +1,4 @@
-import {bindDispatchActions,factionDispatchInbox} from './fabric-faction-dispatch-v1.mjs?v=2';
+import {bindDispatchActions,factionDispatchInbox} from './fabric-faction-dispatch-v1.mjs?v=6';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const br=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3});
 const date=value=>new Date(value).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
@@ -8,9 +8,9 @@ const detailList=details=>Object.entries(details||{}).filter(([,v])=>v!==null&&v
 const num=(name,label,step='0.001')=>`<label>${label}<input name="${name}" type="number" min="0" step="${step}"></label>`;
 const group=(name,label,fields)=>`<fieldset data-kind="${name}" hidden disabled><legend>${label}</legend>${fields}</fieldset>`;
 
-export async function mountFactionPortal(host,rpc){
+export async function mountFactionPortal(host,rpc,{organization=null}={}){
  const [inbox, workflow]=await Promise.allSettled([
-  rpc('fabric_faction_dispatch_list',{p_org:null}),
+  rpc('fabric_faction_dispatch_list',{p_org:organization}),
   rpc('fabric_faction_portal_orders',{})
  ]);
  if(!host.isConnected)return;
@@ -20,7 +20,7 @@ export async function mountFactionPortal(host,rpc){
  const held=new Set(dispatches.filter(order=>order.status!=='ACEITO'||order.order_status==='CANCELADA')
    .flatMap(order=>order.lines.map(line=>line.id)));
  const operational=rows.filter(row=>!held.has(row.id));
- host.innerHTML='<section aria-label="Pedidos recebidos do Mapa"><h2>Pedidos recebidos do Mapa</h2>'+
+ host.innerHTML='<section aria-label="Pedidos recebidos do Mapa"><h2>'+(organization?'Pedidos da facção · administração':'Pedidos recebidos do Mapa')+'</h2>'+
   (factionDispatchInbox(dispatches)||'<p>Nenhum pedido do Mapa foi enviado para esta conta.</p>')+'</section>'+
   (workflow.status==='rejected'?'<p role="alert">As ordens de produção estão indisponíveis. Você ainda pode dar aceite aos pedidos recebidos acima.</p>':'')+
   (operational.length?operational.map(r=>`<section class="card"><h2>OS ${esc(r.ordem)} · ${esc(r.produto)}</h2>
@@ -36,7 +36,7 @@ export async function mountFactionPortal(host,rpc){
  </form></details>`}
  <details><summary>Registros enviados (${r.registros.length})</summary>${r.registros.map(s=>`<article><strong>${esc(labels[s.tipo])} · ${esc(labels[s.situacao])}</strong><small> · ${date(s.data)}</small>${detailList(s.dados)}${s.parecer?`<p>Parecer GAO · ${esc(s.parecer)}</p>`:''}</article>`).join('')||'<p>Sem registros enviados.</p>'}</details>
  </section>`).join(''):'');
- bindDispatchActions(host,dispatches,rpc,()=>mountFactionPortal(host,rpc));
+ bindDispatchActions(host,dispatches,rpc,()=>mountFactionPortal(host,rpc,{organization}));
  for(const form of host.querySelectorAll('[data-faction-item]')){
   let key=crypto.randomUUID();
   const sync=()=>{
@@ -60,14 +60,14 @@ export async function mountFactionPortal(host,rpc){
      p_received:value(({RECEBIMENTO:'received',PRODUCAO:'destined',INVENTARIO:'physical'})[kind]),p_incorporated:value('incorporated'),
      p_returned:value('returned'),p_loss:value('loss'),p_in_process:value('inProcess'),p_note:String(fields.get('note')).trim()});
     key=crypto.randomUUID();form.reset();sync();status.textContent='Registro enviado.';
-    try{await mountFactionPortal(host,rpc)}catch{status.textContent='Registro enviado. Atualize a página para consultar.'}
+    try{await mountFactionPortal(host,rpc,{organization})}catch{status.textContent='Registro enviado. Atualize a página para consultar.'}
    }catch(error){status.textContent=error.message}
    finally{button.disabled=false}
   };
  }
 }
 
-export function createFactionDesk({rpc,getOrganization,getItems}){
+export function createFactionDesk({rpc,getOrganization,getItems,getInboxOrganization=()=>null}){
  const view=()=>`<section class="fw-panel"><h3>Vincular ordem à facção</h3><p>A conta precisa estar ativa no Portal. A facção acessa somente os itens atribuídos a ela.</p>
  <form data-faction-assignment><label class="fw-field">Item da OS<select name="item" required><option value="">Selecione</option>
  ${getItems().map(i=>`<option value="${esc(i.id)}">OS ${esc(i.number)} · ${esc(i.product_name)} · ${esc(i.product_reference)}</option>`).join('')}</select></label>
@@ -77,7 +77,7 @@ export function createFactionDesk({rpc,getOrganization,getItems}){
  function bind(host){
   const assigned=host.querySelector("[data-faction-assigned]");
   if(assigned){
-   mountFactionPortal(assigned,rpc).catch(error=>{assigned.textContent=error.message});
+   mountFactionPortal(assigned,rpc,{organization:getInboxOrganization()}).catch(error=>{assigned.textContent=error.message});
    return;
   }
   const form=host.querySelector('[data-faction-assignment]'), status=host.querySelector('[data-faction-status]');

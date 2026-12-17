@@ -253,7 +253,7 @@ export function createFactionWorkflow({
 
   function view() {
     const main = stages.map(([value,label])=>`<button type="button" data-fw-faction-stage="${value}" aria-pressed="${value===stage}">${label}</button>`).join('');
-    const options = [['assigned','Pedidos recebidos · dar aceite'],['review','Vínculos e conferência']].map(([value,label])=>
+    const options = [['assigned',state.isFactionAdmin?'Pedidos da facção · aceites':'Pedidos recebidos · dar aceite'],['review','Vínculos e conferência']].map(([value,label])=>
       `<button type="button" data-fw-faction-stage="${value}" aria-pressed="${value===stage}">${label}</button>`).join('');
     const current = stages.find(([value])=>value===stage);
     const flow=stages.map(([key,label],index)=>`<span ${key===stage?'aria-current="step"':''}>${index+1}. ${label}</span>`).join('<span aria-hidden="true">→</span>');

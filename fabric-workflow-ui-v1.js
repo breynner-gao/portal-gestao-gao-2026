@@ -1,11 +1,11 @@
-import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=5';
+import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=6';
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=5';
 import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=9';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
 import { purchaseReportStatuses, renderPurchaseReport, formatPurchasePaymentDays } from '/fabric-purchase-report-v1.mjs?v=6';
 import { openReport as openPurchaseReportWindow } from '/relave-report-export-v1.mjs?v=1';
-import {createFactionWorkflow} from '/fabric-faction-workflow-v1.mjs?v=24';
-import {createFactionDesk} from '/fabric-faction-portal-v1.mjs?v=4';
+import {createFactionWorkflow} from '/fabric-faction-workflow-v1.mjs?v=25';
+import {createFactionDesk} from '/fabric-faction-portal-v1.mjs?v=5';
 import {createFabricWorkbookImport} from '/fabric-workbook-import-v1.mjs?v=1';
 import {buildPendingProductionCoverage,applyPendingProductionCoverage,compactDimensionKey} from '/linen-risk-rules-v150.mjs?v=230';
 import {createBuyingController} from '/linen-buying-controller-v1.mjs?v=12';
@@ -81,7 +81,7 @@ const costDashboard=createTextileCostDashboard({state,render,saveProvision:async
  state.manualProvisions=[...(state.manualProvisions||[]).filter(row=>row.id!==saved.id),saved];
 }});
 const workbookImport=createFabricWorkbookImport({rpc,getOrganization:()=>state.org});
-const factionDesk=createFactionDesk({rpc,getOrganization:()=>state.org,getItems:()=>state.items.flatMap(item=>{const order=state.orders.find(o=>o.id===item.order_id);return order&&!['CANCELADA','CONCLUIDA'].includes(order.status)?[{...item,number:order.order_number}]:[]})});
+const factionDesk=createFactionDesk({rpc,getOrganization:()=>state.org,getInboxOrganization:()=>state.isFactionAdmin?state.org:null,getItems:()=>state.items.flatMap(item=>{const order=state.orders.find(o=>o.id===item.order_id);return order&&!['CANCELADA','CONCLUIDA'].includes(order.status)?[{...item,number:order.order_number}]:[]})});
 async function init(){
  await window.GAO_AUTH_READY;state.session=window.GAO_AUTH_SESSION;
  if(!state.session?.access_token)throw Error('Sessão do Portal não encontrada.');
@@ -90,6 +90,7 @@ async function init(){
  const org=(m||[]).find(x=>x.organizations?.active&&x.organizations?.kind==='gao');
  if(!org)throw Error('Sua conta não possui vínculo ativo com a organização GAO.');
  state.org=org.organization_id;
+ state.isFactionAdmin=org.role_name==='Administrador Geral';
  state.canViewInventory=await rpc('fabric_user_has_permission',{p_organization_id:state.org,p_permission_code:'textiles.inventory.view'});
  state.canOperateFaction=await rpc('fabric_user_has_permission',{p_organization_id:state.org,p_permission_code:'textiles.production.manage'});
  state.canReserveFaction=state.canOperateFaction&&!state.canViewInventory&&
