@@ -154,9 +154,9 @@ test('Costura libera corte concluído para entregar e mostra previsão na linha'
   selectStage({target:{closest:()=>({dataset:{fwFactionStage:'sewing'}})}});
   const html=wf.view();
   assert.match(html,/Entregas registradas/);
-  assert.match(html,/Entrega parcial<\/span><\/td>\s*<td>80<\/td><td>20<\/td><td>60<\/td>/);
+  assert.match(html,/Recebimento parcial<\/span><\/td>\s*<td>80<\/td><td>20<\/td><td class="fw-sewing-pending">60<\/td>/);
   assert.match(html,/data-sewing-due="corte-01" value="2026-11-20"/);
-  assert.match(html,/data-faction-action="group-delivery" data-faction-id="corte-01"\s*>Registrar entrega/);
+  assert.match(html,/data-faction-action="group-delivery" data-faction-id="corte-01"\s*>Registrar recebimento/);
   assert.doesNotMatch(html,/Aguardando envio/);
 });
 
