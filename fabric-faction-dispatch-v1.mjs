@@ -49,8 +49,9 @@ export function dispatchLinesMarkup(order) {
 
 export function dispatchHistoryMarkup(order) {
   return '<details><summary>Histórico do pedido</summary><ol>'+order.events.map(event=>
-    '<li>'+esc(dispatchLabels[event.status])+' · '+esc(event.author)+' · '+
+    '<li>'+esc(event.status==='ACEITO'&&event.administrative?'Aceite administrativo GAO':dispatchLabels[event.status])+' · '+esc(event.author)+' · '+
     esc(new Date(event.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))+
+    (event.revision?' · Versão '+esc(event.revision):'')+
     (event.due_on?' · Prazo '+esc(date(event.due_on)):'')+
     (event.note?' · '+esc(event.note):'')+'</li>').join('')+'</ol></details>';
 }
@@ -58,6 +59,8 @@ export function dispatchHistoryMarkup(order) {
 export function dispatchStatus(order) {
   if (order.order_status === 'CANCELADA') return 'Cancelado';
   if (order.order_status === 'CONCLUIDA') return 'Concluído';
+  if (order.status==='AGUARDANDO'&&order.revision>1) return 'Aguardando novo aceite';
+  if (order.status==='ACEITO'&&[...(order.events||[])].reverse().find(event=>event.status==='ACEITO'&&event.revision===order.revision)?.administrative) return 'Aceite administrativo GAO';
   return dispatchLabels[order.status];
 }
 
@@ -114,10 +117,10 @@ export function bindDispatchActions(host, orders, rpc, refresh) {
       event.preventDefault();
       if (form.dataset.saving==='yes') return;
       const action=event.submitter.value;
-      const note=action==='AJUSTE' ? form.elements.note.value.trim() : '';
+      const note=action==='AJUSTE'||form.dataset.admin==='yes' ? form.elements.note.value.trim() : '';
       const notice=form.querySelector('[role=status]');
-      if(action==='AJUSTE'&&!note) {
-        notice.textContent='Informe o prazo ou as quantidades que precisam de ajuste.';
+      if((action==='AJUSTE'||form.dataset.admin==='yes')&&!note) {
+        notice.textContent=form.dataset.admin==='yes'?'Informe a justificativa do aceite administrativo.':'Informe o prazo ou as quantidades que precisam de ajuste.';
         form.elements.note.focus();
         return;
       }
@@ -140,8 +143,10 @@ export function bindDispatchActions(host, orders, rpc, refresh) {
 
 export function factionDispatchInbox(orders) {
   return orders.map(order=>'<section class="card"><h2>Pedido '+esc(order.number)+' · '+esc(dispatchStatus(order))+'</h2>'+
-    '<p>Prazo combinado '+esc(date(order.due_on))+'</p>'+dispatchLinesMarkup(order)+
-    (order.status==='AGUARDANDO' && order.order_status==='ABERTA'?
+    '<p>'+(order.name?'Facção: <strong>'+esc(order.name)+'</strong> · ':'')+'Versão '+esc(order.revision||1)+' · Prazo combinado '+esc(date(order.due_on))+'</p>'+dispatchLinesMarkup(order)+
+    (order.status==='AGUARDANDO' && ['ABERTA','PARCIAL','ENVIADA'].includes(order.order_status)&&order.can_admin_accept?
+      '<form data-faction-respond="'+esc(order.id)+'" data-admin="yes"><label>Justificativa do aceite administrativo<textarea name="note" required maxlength="1000"></textarea></label><button type="submit" value="ACEITO">Registrar aceite administrativo</button><p>Este aceite será identificado como administrativo no histórico, separado do aceite da facção.</p><p role="status"></p></form>':
+    order.status==='AGUARDANDO' && ['ABERTA','PARCIAL','ENVIADA'].includes(order.order_status)&&order.can_respond!==false?
       '<form data-faction-respond="'+esc(order.id)+'"><button type="submit" value="ACEITO">Receber e aceitar pedido</button>'+
       '<details><summary>Solicitar ajuste</summary><label>O que precisa mudar? <textarea name="note" maxlength="1000"></textarea></label>'+
       '<button type="submit" value="AJUSTE">Pedir ajuste à GAO</button></details><p role="status"></p></form>':'')+
