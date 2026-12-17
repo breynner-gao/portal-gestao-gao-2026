@@ -50,6 +50,17 @@
 .fw-faction-page input[type=checkbox] {accent-color:var(--faction-accent)}
 .fw-faction-page .fw-panel button[data-faction-action]:is([data-faction-action=reserve],[data-faction-action=group-plan],[data-faction-action=group-delivery],[data-faction-action=group-finish]) {background:var(--faction-accent); border-color:var(--faction-accent); color:var(--faction-on)}
 .fw-faction-page .fw-status {display:inline-block; margin-top:5px; padding:4px 9px; border-radius:6px; color:var(--faction-accent); background:var(--faction-soft)}
+.fw-faction-page .fw-sewing-status[data-sewing-status=sewing] {color:light-dark(#824300,#ffce91);background:light-dark(#fff0db,#49351d)}
+.fw-faction-page .fw-sewing-status[data-sewing-status=partial] {color:light-dark(#15558a,#abd6ff);background:light-dark(#e8f3ff,#203d59)}
+.fw-faction-page .fw-sewing-status[data-sewing-status=received] {color:light-dark(#17634f,#91d7bf);background:var(--faction-soft)}
+.fw-faction-page .fw-sewing-status[data-sewing-status=divergence] {color:light-dark(#a12525,#ffb8b8);background:light-dark(#fff0f0,#4b292d)}
+.fw-faction-page .fw-sewing-status[data-sewing-status=empty] {color:var(--faction-muted);background:var(--faction-bg)}
+.fw-faction-page .fw-sewing-forecast {display:grid;gap:5px;font-size:11px;color:var(--faction-muted)}
+.fw-faction-page .fw-sewing-actual-date {display:block;color:var(--faction-muted);font-size:11px;margin-top:5px}
+.fw-faction-page .fw-sewing-actual-date strong {display:block;color:var(--faction-text);font-size:13px}
+.fw-faction-page tr[data-sewing-state=sewing] .fw-sewing-pending,
+.fw-faction-page tr[data-sewing-state=partial] .fw-sewing-pending,
+.fw-faction-page tr[data-sewing-state=divergence] .fw-sewing-pending {font-weight:700}
 .fw-faction-page .faction-notice {margin:-6px 0 22px; border-left:3px solid var(--faction-accent); padding:10px 14px; background:var(--faction-soft)}
 @media (max-width:1000px) {
   .fw-faction-page {grid-template-columns:1fr}

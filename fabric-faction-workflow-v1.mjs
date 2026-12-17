@@ -1,3 +1,5 @@
+import {sewingReceiptSummary} from './fabric-sewing-receipt-v1.mjs';
+
 export function createFactionWorkflow({
   state, esc, n, br, liveBalances, historicalBalances, factionOpeningInventory, fabricMatches, internalName, physicalFactionMeters,
   orderStats, demandView, factionDesk, factionAvailableStock, factionInventoryForm, render, run, rpc, reload, reloadReservations = reload, uid,
@@ -187,19 +189,18 @@ export function createFactionWorkflow({
     const lots = groups().filter(group=>group.some(plan=>plan.cut_id)).map(group=>{
       const id=groupId(group[0]), cuts=groupCuts(id);
       const received=sum(cuts,c=>c.produced_pieces);
-      const accepted=sum(cuts,c=>sum(deliveries(c),r=>r.accepted_pieces));
-      const processed=sum(cuts,accounted);
-      const rejected=processed-accepted;
-      const left=Math.max(0,received-processed);
+      const receipt=sewingReceiptSummary({sent:received,records:cuts.flatMap(deliveries),documents:state.deliveryDocuments||[]});
+      const {accepted,rejected,pending:left}=receipt;
       const names=[...new Set(group.map(line=>orders.find(row=>row.item.id===line.order_item_id)?.item.product_name).filter(Boolean))];
       const parent=plans().find(plan=>plan.id===group[0].parent_id);
       const due=group[0].sewing_due_set?group[0].sewing_due_on:cuts[0]?.expected_date;
-      const status=left?(processed?'Entrega parcial':'Em costura'):(rejected?'Concluído com rejeição':'Entregue');
-      return `<tr><td>${button(esc(id.slice(0,8)),'group-map',id)}<small>${esc(names.join(' · '))}</small>
-        ${parent?`<small>Origem: ${esc(groupId(parent).slice(0,8))}</small>`:''}<span class="fw-status">${status}</span></td>
-        <td>${pieces(received)}</td><td>${pieces(accepted)}${rejected?`<small>${pieces(rejected)} rejeitadas</small>`:''}</td><td>${pieces(left)}</td>
-        <td><input type="date" data-sewing-due="${esc(id)}" value="${esc(due||'')}" aria-label="Previsão de entrega do lote ${esc(id.slice(0,8))}" ${left?'':'disabled'}></td>
-        <td>${button('Registrar entrega','group-delivery',id,!left||state.deliveryDocumentsError)}</td></tr>`;
+      const receiptDate=receipt.receivedOn?`<span class="fw-sewing-actual-date">${left?'Último recebimento':'Recebido em'} <strong>${dateLabel(receipt.receivedOn)}</strong></span>`:accepted+rejected>0?'<span class="fw-sewing-actual-date">Data efetiva não informada</span>':'';
+      const dateCell=left?`<label class="fw-sewing-forecast">Previsão de entrega<input type="date" data-sewing-due="${esc(id)}" value="${esc(due||'')}" aria-label="Previsão de entrega do lote ${esc(id.slice(0,8))}"></label>${receiptDate}`:receiptDate||'<span>Sem recebimento registrado</span>';
+      const proof=receipt.receiptIds.length?button('Ver comprovante','documents',receipt.receiptIds.at(-1)):button('Ver recebimentos','group-receipts',id);
+      return `<tr data-sewing-state="${receipt.code}"><td>${button(esc(id.slice(0,8)),'group-map',id)}<small>${esc(names.join(' · '))}</small>
+        ${parent?`<small>Origem: ${esc(groupId(parent).slice(0,8))}</small>`:''}<span class="fw-status fw-sewing-status" data-sewing-status="${receipt.code}">${receipt.label}</span></td>
+        <td>${pieces(received)}</td><td>${pieces(accepted)}${rejected?`<small>${pieces(rejected)} rejeitadas</small>`:''}</td><td class="fw-sewing-pending">${pieces(left)}</td>
+        <td>${dateCell}</td><td>${left?button('Registrar recebimento','group-delivery',id,state.deliveryDocumentsError):proof}</td></tr>`;
     }).join('');
     const legacyCuts=orders.flatMap(row=>row.cuts.filter(cut=>!managed.has(cut.id)).map(cut=>`<tr><td>${button(esc(cut.id.slice(0,8)),'map',cut.id)}</td>
       <td>${product(row)}</td><td>${pieces(cut.produced_pieces)}</td><td>${dateLabel(cut.sent_date)}</td><td>${dateLabel(cut.expected_date)}</td>
@@ -210,7 +211,7 @@ export function createFactionWorkflow({
       const accepted=sum(legacyReturns,r=>r.accepted_pieces), rejected=sum(legacyReturns,r=>r.rejected_pieces);
       const pending=Math.max(0,sent-accepted-rejected);
       return `<tr><td>${product(row)}</td><td>${pieces(sent)}</td><td>${pieces(accepted)}</td><td>${pieces(rejected)}</td>
-       <td>${pieces(pending)}</td><td>${button('Registrar entrega','deliver',row.item.id,!pending)}</td></tr>`;
+       <td>${pieces(pending)}</td><td>${pending?button('Registrar recebimento','deliver',row.item.id):'<span>Recebimento encerrado</span>'}</td></tr>`;
     }).join('');
     const returns = state.returns.flatMap(record=>{
       const row=orders.find(o=>o.item.id===record.order_item_id);
@@ -228,9 +229,9 @@ export function createFactionWorkflow({
       panel('Entregas de cortes anteriores por ordem',table(['OS / produto','Enviadas','Aceitas','Rejeitadas','Pendentes','Ação'],receiving,'Nenhum retorno por ordem.'))+
       panel('Histórico de entregas',table(['Data','OS / produto','Aceitas','Rejeitadas','Observação'],returns,'Nenhuma entrega registrada.'))):'';
     return metrics([['Em costura',pieces(Math.max(0,pending))+' peças','Saldo dos lotes já cortados'],
-      ['Entregues',pieces(sum(orders,row=>row.returns.accepted))+' peças','Peças aceitas no recebimento'],
+      ['Recebidas na GAO',pieces(sum(orders,row=>row.returns.accepted))+' peças','Peças aceitas no recebimento'],
       ['Entregas registradas',pieces(documents.length),'Entregas com nota fiscal e relatórios']])+
-      panel('Lotes recebidos do corte',table(['Lote / produtos','Recebidas','Entregues','Pendentes','Previsão de entrega','Ação'],lots,
+      panel('Lotes recebidos do corte',table(['Lote / produtos','Enviado à costura','Recebido na GAO','Falta receber','Previsão / recebimento real','Ação'],lots,
         'Finalize um corte para liberar as peças à costura.'),'<span>Entregas independentes por lote</span>')+
       panel('Entregas e documentos',docs)+legacy;
 
@@ -567,6 +568,11 @@ export function createFactionWorkflow({
         const cut=cuts.find(cut=>cut.id===plan.cut_id);
         return `<tr><td>${label(plan)}</td><td>${pieces(plan.pieces)}</td><td>${meters(plan.reserved_m)}</td><td>${cut?pieces(cut.produced_pieces):'—'}</td><td>${cut?meters(cut.consumed_m):'—'}</td></tr>`;
       }).join(''),'Nenhuma linha.'));
+    if(action==='group-receipts')return openDialog('Recebimentos do lote · '+esc(id.slice(0,8)),
+      table(['Recebido em','Aceitas','Rejeitadas','Observação'],cuts.flatMap(deliveries).map(record=>{
+        const receipt=sewingReceiptSummary({sent:0,records:[record],documents:state.deliveryDocuments||[]});
+        return `<tr><td>${receipt.receivedOn?dateLabel(receipt.receivedOn):'Data não informada'}</td><td>${pieces(record.accepted_pieces)}</td><td>${pieces(record.rejected_pieces)}</td><td>${esc(record.notes||'—')}</td></tr>`;
+      }).join(''),'Nenhum recebimento registrado.'));
     if(action==='group-start')return run(()=>groupRpc('start',id));
     if(action==='group-cancel')return openDialog('Cancelar lote',
       `<form data-faction-form="group-cancel">${hidden}<label class="fw-field">Motivo<input name="notes" required maxlength="500"></label><button>Cancelar lote</button></form>`);
@@ -584,6 +590,7 @@ export function createFactionWorkflow({
         <label class="fw-field">Justificativa ao alterar o prazo padrão<input name="notes" value="${esc(cut.notes||'')}"></label><button>Salvar envio e previsão</button></form>`);
     }
     if(action==='group-delivery') {
+      if(!cuts.some(cut=>cut.produced_pieces>accounted(cut)))return showResult('Recebimento encerrado','Este lote não tem saldo pendente para novo recebimento.');
       const rows=cuts.filter(cut=>cut.produced_pieces>accounted(cut)).map(cut=>{
         const left=cut.produced_pieces-accounted(cut);
         const plan=group.find(plan=>plan.cut_id===cut.id);
