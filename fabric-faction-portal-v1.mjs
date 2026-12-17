@@ -1,4 +1,4 @@
-import {bindDispatchActions,factionDispatchInbox} from './fabric-faction-dispatch-v1.mjs?v=6';
+import {bindDispatchActions,factionDispatchInbox} from './fabric-faction-dispatch-v1.mjs?v=7';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const br=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3});
 const date=value=>new Date(value).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
@@ -20,7 +20,7 @@ export async function mountFactionPortal(host,rpc,{organization=null}={}){
  const held=new Set(dispatches.filter(order=>order.status!=='ACEITO'||order.order_status==='CANCELADA')
    .flatMap(order=>order.lines.map(line=>line.id)));
  const operational=rows.filter(row=>!held.has(row.id));
- host.innerHTML='<section aria-label="Pedidos recebidos do Mapa"><h2>'+(organization?'Pedidos da facção · administração':'Pedidos recebidos do Mapa')+'</h2>'+
+ host.innerHTML='<section class="fw-dispatch-inbox" aria-label="Pedidos recebidos do Mapa"><header class="fw-dispatch-inbox-head"><h2>'+(organization?'Pedidos da facção · administração':'Pedidos recebidos do Mapa')+'</h2><p>Confira destinatário, quantidades e versão antes de confirmar o aceite.</p></header>'+
   (factionDispatchInbox(dispatches)||'<p>Nenhum pedido do Mapa foi enviado para esta conta.</p>')+'</section>'+
   (workflow.status==='rejected'?'<p role="alert">As ordens de produção estão indisponíveis. Você ainda pode dar aceite aos pedidos recebidos acima.</p>':'')+
   (operational.length?operational.map(r=>`<section class="card"><h2>OS ${esc(r.ordem)} · ${esc(r.produto)}</h2>

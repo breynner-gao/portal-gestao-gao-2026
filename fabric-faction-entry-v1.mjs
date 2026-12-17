@@ -1,4 +1,4 @@
-import {mountFactionPortal} from './fabric-faction-portal-v1.mjs?v=5';
+import {mountFactionPortal} from './fabric-faction-portal-v1.mjs?v=6';
 const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
 const KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
 const host=document.getElementById('faction-orders');

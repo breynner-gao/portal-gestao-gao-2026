@@ -1,11 +1,11 @@
-import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=6';
+import {bindGaoDispatch,buildMapDispatchChoices} from '/fabric-faction-dispatch-v1.mjs?v=7';
 import {invoicePaymentKey,localDay} from '/textile-cost-rules-v1.mjs?v=5';
 import {createTextileCostDashboard} from '/textile-cost-dashboard-v1.mjs?v=9';
 import {groupPurchaseCards,supplierCards} from '/fabric-purchase-cards-v1.mjs?v=1';
 import { purchaseReportStatuses, renderPurchaseReport, formatPurchasePaymentDays } from '/fabric-purchase-report-v1.mjs?v=6';
 import { openReport as openPurchaseReportWindow } from '/relave-report-export-v1.mjs?v=1';
 import {createFactionWorkflow} from '/fabric-faction-workflow-v1.mjs?v=25';
-import {createFactionDesk} from '/fabric-faction-portal-v1.mjs?v=5';
+import {createFactionDesk} from '/fabric-faction-portal-v1.mjs?v=6';
 import {createFabricWorkbookImport} from '/fabric-workbook-import-v1.mjs?v=1';
 import {buildPendingProductionCoverage,applyPendingProductionCoverage,compactDimensionKey} from '/linen-risk-rules-v150.mjs?v=230';
 import {createBuyingController} from '/linen-buying-controller-v1.mjs?v=12';
