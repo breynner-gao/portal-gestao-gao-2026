@@ -14,7 +14,7 @@ import {createFabricWorkbookImport} from '../fabric-workbook-import-v1.mjs';
 const source=await readFile(new URL('../fabric-workflow-ui-v1.js',import.meta.url),'utf8');
 function harness(){
  const calls=[];const context={bindGaoDispatch(){},invoicePaymentKey,localDay,createTextileCostDashboard,purchaseReportStatuses,formatPurchasePaymentDays,...linenRules,...rules,...standards,createFactionWorkflow,createFactionDesk,createFabricWorkbookImport,createBuyingController:()=>({view:()=>'',restore(){}}),console,Event:class{},crypto:{randomUUID:()=> 'test-key'},window:{GAO_LINEN_NEED_SNAPSHOT:[],dispatchEvent(){}},document:{createElement:()=>({textContent:''}),head:{appendChild(){}},addEventListener(){},querySelector:()=>null,documentElement:{}},MutationObserver:class{observe(){}},setInterval(){},FormData:class{constructor(form){this.form=form}entries(){return Object.entries(this.form.values)}},fetch:async(url,options)=>{calls.push({url,body:options.body?JSON.parse(options.body):null});return{ok:true,text:async()=> '[]'}}};
- vm.createContext(context);vm.runInContext(source.replace(/^(?:import[^\n]+\n)+/,'').replace(/\}\)\(\);\s*$/,'window.test={state,submit,forecastProductMatrix,orderStats,trackingView,createOrder,catalogModelValues,catalogAction,catalogManagementView,stockPanelGroup,stockLotsView,purchaseOrderView,purchaseOrderBody,purchaseSupplierBody,qualityView,purchaseCreateForm,demandDrafts,demandQuantity,demandRequestedPieces,materialPurchasePlan,materialCoverageView,physicalFactionMeters,materialLinkInfo,trackingReconciled,reconciliationLine,reconciliationStockPlan,recipeSourceChoices,recipeCostValues,applyRecipeCost,internalFabricOptions,planningFabrics,standardsManagementView,recipeView};})();'),context);
+ vm.createContext(context);vm.runInContext(source.replace(/^(?:import[^\n]+\n)+/,'').replace(/\}\)\(\);\s*$/,'window.test={lotRemovalState,lotActions,changeLotAvailability,state,submit,forecastProductMatrix,orderStats,trackingView,createOrder,catalogModelValues,catalogAction,catalogManagementView,stockPanelGroup,stockLotsView,purchaseOrderView,purchaseOrderBody,purchaseSupplierBody,qualityView,purchaseCreateForm,demandDrafts,demandQuantity,demandRequestedPieces,materialPurchasePlan,materialCoverageView,physicalFactionMeters,materialLinkInfo,trackingReconciled,reconciliationLine,reconciliationStockPlan,recipeSourceChoices,recipeCostValues,applyRecipeCost,internalFabricOptions,planningFabrics,standardsManagementView,recipeView};})();'),context);
  context.window.test.state.org='org';context.window.test.state.session={access_token:'session',user:{id:'user'}};return{...context.window.test,calls,document:context.document,window:context.window};
 }
 test('envio de lote calcula prazo de 21 dias e envia dados para persistência',async()=>{const h=harness();await h.submit({dataset:{fwForm:'dispatch'},values:{id:'cut',sent_date:'2026-11-09',expected_date:'',supplier_id:'supplier',notes:''}});assert.equal(h.calls[0].body.expected_date,'2026-11-30');assert.equal(h.calls[0].body.sent_date,'2026-11-09');assert.equal(h.calls[0].body.supplier_id,'supplier');});
@@ -260,3 +260,27 @@ test('contagem da facção prefere o inventário informado na Provisão para tec
  assert.equal(h.physicalFactionMeters(fabric,[{material:'Azul claro',supplier_or_brand:'Santista',physical_m:0}]),0);
  assert.equal(h.physicalFactionMeters(fabric,[{material:'Azul claro',supplier_or_brand:'Outro',physical_m:80}]),null);
 });
+
+test('exclusão de saldo gera movimento rastreável sem apagar o lote nem a compra',async()=>{
+ const h=harness();Object.assign(h.state,{canManagePurchases:true,canOperateFaction:true,lots:[{id:'l1'}],moves:[{lot_id:'l1',stock_delta_m:5000,reserved_delta_m:0}]});
+ await h.changeLotAvailability('l1',false,'request-1','Entrada incorreta',5000);
+ const body=h.calls[0].body;assert.equal(body.p_movement_type,'AJUSTE_SAIDA');assert.equal(body.p_quantity_m,5000);assert.equal(body.p_order_item_id,null);assert.equal(body.p_idempotency_key,'lot-exclude:request-1');assert.match(body.p_notes,/Entrada incorreta/);
+ assert.equal(h.state.lots.length,1);assert.match(h.lotActions('l1'),/data-fw-exclude-lot/);
+});
+test('exclusão bloqueia reserva, falta de motivo, saldo alterado e conta sem permissão',async()=>{
+ const h=harness();Object.assign(h.state,{canManagePurchases:true,canOperateFaction:true,lots:[{id:'l1'}],moves:[{lot_id:'l1',stock_delta_m:5000,reserved_delta_m:100}]});
+ assert.match(h.lotActions('l1'),/disabled/);await assert.rejects(h.changeLotAvailability('l1',false,'r','Motivo',5000),/reservas/);
+ h.state.moves[0].reserved_delta_m=0;
+ await assert.rejects(h.changeLotAvailability('l1',false,'r','',5000),/motivo/);
+ await assert.rejects(h.changeLotAvailability('l1',false,'r','Motivo',4999),/saldo mudou/);
+ h.state.canManagePurchases=false;assert.equal(h.lotActions('l1'),'');await assert.rejects(h.changeLotAvailability('l1',false,'r','Motivo',5000),/permissão/);assert.equal(h.calls.length,0);
+});
+test('restauração referencia o movimento original e impede nova entrada após restaurar',async()=>{
+ const h=harness();Object.assign(h.state,{canManagePurchases:true,canOperateFaction:true,lots:[{id:'l1'}],moves:[{id:'ex1',lot_id:'l1',quantity_m:5000,stock_delta_m:-5000,reserved_delta_m:0,idempotency_key:'lot-exclude:r'},{lot_id:'l1',stock_delta_m:5000,reserved_delta_m:0}]});
+ assert.match(h.lotActions('l1'),/Restaurar saldo/);await h.changeLotAvailability('l1',true);
+ assert.equal(h.calls[0].body.p_movement_type,'AJUSTE_ENTRADA');assert.equal(h.calls[0].body.p_idempotency_key,'lot-restore:ex1');
+ h.state.moves.push({lot_id:'l1',stock_delta_m:5000,idempotency_key:'lot-restore:ex1'});
+ await assert.rejects(h.changeLotAvailability('l1',true),/saldo mudou/);assert.equal(h.calls.length,1);
+});
+
+test('histórico de lote separa recebido e saldo atual nas colunas correspondentes',()=>{const h=harness();h.state.lots=[{id:'l1',fabric_id:'f1',quantity_received_m:5000}];h.state.moves=[{lot_id:'l1',stock_delta_m:5000},{lot_id:'l1',stock_delta_m:-5000}];const html=h.stockLotsView();assert.match(html,/<th>Recebido<\/th><th>Saldo atual<\/th>/);assert.match(html,/5\.000 m<\/td><td>0 m<\/td>/);});
