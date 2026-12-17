@@ -64,6 +64,22 @@ test('pedidos para aceite continuam visíveis quando a consulta operacional falh
  assert.match(host.innerHTML,/ordens de produção estão indisponíveis/);
 });
 
+test('admin consulta a organização, com destinatário e aceite administrativo identificado',async()=>{
+ const host={isConnected:true,innerHTML:'',querySelectorAll:()=>[]};const calls=[];
+ const order={id:'a',number:32,status:'AGUARDANDO',order_status:'PARCIAL',revision:3,name:'Facção A',can_respond:false,can_admin_accept:true,lines:[],events:[]};
+ await mountFactionPortal(host,async(name,args)=>{calls.push([name,args]);return name==='fabric_faction_dispatch_list'?[order]:[];},{organization:'org'});
+ assert.deepEqual(calls[0],['fabric_faction_dispatch_list',{p_org:'org'}]);
+ assert.match(host.innerHTML,/Pedidos da facção · administração/);
+ assert.match(host.innerHTML,/Facção A/);assert.match(host.innerHTML,/Versão 3/);
+ assert.match(host.innerHTML,/Aguardando novo aceite/);
+ assert.match(host.innerHTML,/Registrar aceite administrativo/);
+ assert.match(host.innerHTML,/Justificativa do aceite administrativo/);
+ assert.doesNotMatch(host.innerHTML,/Receber e aceitar pedido/);
+ assert.doesNotMatch(factionDispatchInbox([{...order,can_admin_accept:false}]),/data-faction-respond/);
+ assert.doesNotMatch(factionDispatchInbox([{...order,order_status:'CONCLUIDA'}]),/data-faction-respond/);
+ assert.match(factionDispatchInbox([{...order,status:'ACEITO',events:[{status:'ACEITO',revision:3,administrative:true,at:'2026-12-17',author:'GAO'}]}]),/Pedido 32 · Aceite administrativo GAO/);
+});
+
 test('lista de envio reproduz todas as necessidades do cenário e explica as pendências', ()=>{
  const demand={asOf:'2026-12-09',scenario:'projection',rows:[
   {reference:'2596',name:'Calça',quantity:156},{reference:'2582',name:'Toalha',quantity:602},
