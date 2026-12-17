@@ -48,7 +48,7 @@ export function dispatchLinesMarkup(order) {
 }
 
 export function dispatchHistoryMarkup(order) {
-  return '<details><summary>Histórico do pedido</summary><ol>'+order.events.map(event=>
+  return '<details class="fw-dispatch-history"><summary>Histórico do pedido</summary><ol>'+order.events.map(event=>
     '<li>'+esc(event.status==='ACEITO'&&event.administrative?'Aceite administrativo GAO':dispatchLabels[event.status])+' · '+esc(event.author)+' · '+
     esc(new Date(event.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))+
     (event.revision?' · Versão '+esc(event.revision):'')+
@@ -109,6 +109,16 @@ export function dispatchRecipeOptions(row,state) {
 }
 
 export function bindDispatchActions(host, orders, rpc, refresh) {
+  for(const input of host.querySelectorAll('[data-inbox-search]')) {
+    const card=input.closest('[data-dispatch-order]');
+    const rows=[...card.querySelectorAll('[data-dispatch-line]')];
+    input.oninput=()=>{
+      const query=input.value.trim().toLocaleLowerCase('pt-BR');let visible=0;
+      for(const row of rows){row.hidden=!!query&&!row.dataset.search.includes(query);if(!row.hidden)visible++;}
+      card.querySelector('[data-dispatch-visible]').textContent=visible+' de '+rows.length+' referências';
+      card.querySelector('[data-dispatch-no-match]').hidden=visible>0;
+    };
+  }
   for (const form of host.querySelectorAll('[data-faction-respond]')) {
     const order = orders.find(item=>item.id===form.dataset.factionRespond);
     let key = null;
@@ -142,15 +152,23 @@ export function bindDispatchActions(host, orders, rpc, refresh) {
 }
 
 export function factionDispatchInbox(orders) {
-  return orders.map(order=>'<section class="card"><h2>Pedido '+esc(order.number)+' · '+esc(dispatchStatus(order))+'</h2>'+
-    '<p>'+(order.name?'Facção: <strong>'+esc(order.name)+'</strong> · ':'')+'Versão '+esc(order.revision||1)+' · Prazo combinado '+esc(date(order.due_on))+'</p>'+dispatchLinesMarkup(order)+
-    (order.status==='AGUARDANDO' && ['ABERTA','PARCIAL','ENVIADA'].includes(order.order_status)&&order.can_admin_accept?
-      '<form data-faction-respond="'+esc(order.id)+'" data-admin="yes"><label>Justificativa do aceite administrativo<textarea name="note" required maxlength="1000"></textarea></label><button type="submit" value="ACEITO">Registrar aceite administrativo</button><p>Este aceite será identificado como administrativo no histórico, separado do aceite da facção.</p><p role="status"></p></form>':
-    order.status==='AGUARDANDO' && ['ABERTA','PARCIAL','ENVIADA'].includes(order.order_status)&&order.can_respond!==false?
-      '<form data-faction-respond="'+esc(order.id)+'"><button type="submit" value="ACEITO">Receber e aceitar pedido</button>'+
-      '<details><summary>Solicitar ajuste</summary><label>O que precisa mudar? <textarea name="note" maxlength="1000"></textarea></label>'+
-      '<button type="submit" value="AJUSTE">Pedir ajuste à GAO</button></details><p role="status"></p></form>':'')+
-    dispatchHistoryMarkup(order)+'</section>').join('');
+  const format=value=>Number(value||0).toLocaleString('pt-BR');
+  return orders.map(order=>{
+    const total=order.lines.reduce((sum,line)=>sum+Number(line.quantity||0),0);
+    const received=order.lines.reduce((sum,line)=>sum+Number(line.delivered||0),0);
+    const pending=order.lines.reduce((sum,line)=>sum+Math.max(0,Number(line.quantity||0)-Number(line.delivered||0)),0);
+    const open=order.status==='AGUARDANDO'&&['ABERTA','PARCIAL','ENVIADA'].includes(order.order_status);
+    const state=order.order_status==='CANCELADA'?'CANCELADO':order.order_status==='CONCLUIDA'?'CONCLUIDO':order.status;
+    const action=open&&order.can_admin_accept?
+      '<form class="fw-dispatch-accept" data-faction-respond="'+esc(order.id)+'" data-admin="yes"><div><strong>Aceite administrativo</strong><p>Fica registrado em seu nome, separado do aceite da facção.</p></div><label>Justificativa do aceite administrativo<textarea name="note" rows="2" required maxlength="1000" placeholder="Informe o motivo e o que foi conferido"></textarea></label><button type="submit" value="ACEITO">Registrar aceite administrativo</button><p role="status" aria-live="polite"></p></form>':
+      open&&order.can_respond!==false?'<form class="fw-dispatch-accept" data-faction-respond="'+esc(order.id)+'"><div><strong>Confira as peças e confirme o pedido</strong><p>Seu aceite vale para a versão '+esc(order.revision||1)+' exibida abaixo.</p></div><button type="submit" value="ACEITO">Receber e aceitar pedido</button><details><summary>Solicitar ajuste</summary><label>O que precisa mudar? <textarea name="note" rows="2" maxlength="1000"></textarea></label><button type="submit" value="AJUSTE">Pedir ajuste à GAO</button></details><p role="status" aria-live="polite"></p></form>':'';
+    return '<article class="fw-dispatch-order" data-dispatch-order="'+esc(order.id)+'"><header class="fw-dispatch-order-head"><div><small>ORDEM DE PRODUÇÃO</small><h3>Pedido '+esc(order.number)+'</h3></div><span class="fw-dispatch-badge" data-status="'+esc(state)+'">'+esc(dispatchStatus(order))+'</span></header>'+
+      '<dl class="fw-dispatch-facts"><div><dt>Facção destinatária</dt><dd>'+esc(order.name||'Não informada')+'</dd></div><div><dt>Versão para conferência</dt><dd>Versão '+esc(order.revision||1)+'</dd></div><div><dt>Prazo combinado</dt><dd>'+esc(date(order.due_on))+'</dd></div></dl>'+
+      '<div class="fw-dispatch-metrics">'+[['Referências',order.lines.length],['Peças do pedido',total],['Recebidas na GAO',received],['Falta receber',pending]].map(([label,value])=>'<div><span>'+label+'</span><strong>'+format(value)+'</strong></div>').join('')+'</div>'+action+
+      '<div class="fw-dispatch-table-head"><h4>Peças deste pedido</h4><label class="fw-dispatch-search">Buscar peça ou referência<input type="search" data-inbox-search placeholder="Ex.: calça, lençol ou 2579"></label><span data-dispatch-visible role="status">'+order.lines.length+' de '+order.lines.length+' referências</span></div>'+
+      '<div class="fw-dispatch-table-wrap" role="region" aria-label="Peças do pedido '+esc(order.number)+'" tabindex="0"><table><thead><tr><th scope="col">Referência</th><th scope="col">Peça</th><th scope="col">Pedido</th><th scope="col">Recebido</th><th scope="col">Falta receber</th></tr></thead><tbody>'+order.lines.map(line=>'<tr data-dispatch-line data-search="'+esc((line.reference+' '+line.name).toLocaleLowerCase('pt-BR'))+'"><td>'+esc(line.reference)+'</td><td><strong>'+esc(line.name)+'</strong></td><td>'+format(line.quantity)+'</td><td>'+format(line.delivered)+'</td><td><strong>'+format(Math.max(0,Number(line.quantity||0)-Number(line.delivered||0)))+'</strong></td></tr>').join('')+'</tbody></table><p data-dispatch-no-match hidden>Nenhuma peça encontrada para essa busca.</p></div><p class="fw-dispatch-table-note">Quantidades em peças. “Recebido” considera as peças aceitas na GAO. A busca não altera os totais do pedido.</p>'+
+      dispatchHistoryMarkup(order)+'</article>';
+  }).join('');
 }
 
 export function bindGaoDispatch({state,rpc,reload,demand,choices,draw,editRecipe}) {
