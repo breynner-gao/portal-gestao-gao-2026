@@ -8,7 +8,7 @@ import {createFactionWorkflow} from '/fabric-faction-workflow-v1.mjs?v=25';
 import {createFactionDesk} from '/fabric-faction-portal-v1.mjs?v=6';
 import {createFabricWorkbookImport} from '/fabric-workbook-import-v1.mjs?v=1';
 import {buildPendingProductionCoverage,applyPendingProductionCoverage,compactDimensionKey} from '/linen-risk-rules-v150.mjs?v=230';
-import {createBuyingController} from '/linen-buying-controller-v1.mjs?v=12';
+import {createBuyingController} from '/linen-buying-controller-v1.mjs?v=13';
 import { fabricCatalogVariantKey, fabricInvoiceAliasKey, summarizeFabricPurchaseOrder, groupPendingFabricLotsByInvoice, latestFabricConsumptionByVariant, fabricCostReferenceLabel, normalizeFabricNumber, serviceOrderDueDate } from '/fabric-workflow-rules-v1.mjs?v=3'; import {sameFabricStandard,groupFabricStandards,purchaseReferenceChoices} from '/fabric-standard-rules-v1.mjs?v=2';
 (() => {
 'use strict';
@@ -25,6 +25,8 @@ const directMovements=globalThis.location?.hash==='#movimentacoes-enxoval';
 const directFactionRoute=globalThis.location?.pathname.replace(/\/+$/,'')==='/enxoval-tecidos/faccao';
 const state={budgetMonth:selectedCostMonth||new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).format(new Date()),budgets:[],budgetError:false,factionCounts:[],factionCountsError:false,org:null,session:null,tab:costParams?.get('tela')==='custos'?'cost':directFactionRoute?'faction-desk':'overview',qualityInvoice:'',fabric:[],standards:[],suppliers:[],recipes:[],lots:[],orders:[],items:[],moves:[],returns:[],purchaseOrders:[],purchaseItems:[],purchaseReceipts:[],aliases:[],inspections:[],tracking:[],cuts:[],consumptionReferences:[],materialLinks:[],reconciliations:[],costReferences:[],pieceOrders:[],pieceReceipts:[],enfestos:[],loaded:false,busy:false,error:'',snapshot:[],mode:!directMovements};
 const style=document.createElement('style');style.textContent='.fw-shell{margin:14px 0;color:#082d52}.fw-head,.fw-panel{background:#fff;border:1px solid #d5e2ef;border-radius:12px;padding:16px;margin:10px 0}.fw-head{display:flex;justify-content:space-between;align-items:center;background:#eef7ff}.fw-head small{font-weight:900;letter-spacing:.12em;color:#0879c9}.fw-head h2{margin:5px 0}.fw-head p,.fw-panel p{color:#54708e;margin:6px 0 12px}.fw-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.fw-tabs button,.fw-panel button{border:0;border-radius:8px;background:#3188cc;color:white;padding:9px 12px;font-weight:800}.fw-tabs button{background:#fff;color:#174a78;border:1px solid #b9d1e8}.fw-tabs button.active{background:#3188cc;color:white}.fw-panel h3{margin:0 0 10px}.fw-panel table{width:100%;border-collapse:collapse;min-width:780px;font-size:13px}.fw-panel th,.fw-panel td{text-align:left;padding:9px;border-bottom:1px solid #e7eef5;vertical-align:top}.fw-panel th{background:#f3f8fd;color:#54708e}.fw-panel td small{display:block;color:#7890a8;margin-top:4px}.fw-po-line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%}.fw-po-order{border-top:1px solid #e7eef5;padding-top:8px;margin-top:12px}.fw-status{display:inline-block;background:#eef5fb;border-radius:999px;padding:4px 9px;color:#174a78;font-size:12px;font-weight:800}.fw-po-summary{grid-template-columns:repeat(5,1fr);margin:12px 0}.fw-po-order h4{margin:8px 0}.fw-purchase-orders>form{margin:10px 0 14px}.fw-panel form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.fw-panel input,.fw-panel select{padding:9px;border:1px solid #b9d1e8;border-radius:8px;min-width:150px}.fw-panel form button{min-height:38px}.fw-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.fw-cards article{background:#fff;border:1px solid #d5e2ef;border-radius:10px;padding:14px}.fw-cards small,.fw-cards b{display:block}.fw-cards small{color:#54708e}.fw-cards b{font-size:22px;margin-top:7px}.fw-error{background:#fff0f0;border:1px solid #f4bcbc;color:#9b1c1c;padding:10px;border-radius:8px}.fw-note{padding:10px;color:#54708e}.fw-table-scroll{overflow:auto}.fw-catalog-edit{border:1px solid #e1eaf3;border-radius:9px;padding:10px;margin:8px 0}.fw-catalog-edit summary{cursor:pointer}.fw-catalog-edit form{margin-top:10px}.fw-catalog-edit label,.fw-panel form label{display:flex;gap:6px;align-items:center}.fw-alias-row{border-bottom:1px solid #e7eef5;padding:8px}#gao-linen-risk-shell.fw-mode>.lr150-shell{display:none!important}#gao-linen-risk-shell>#gao-fabric-flow:not([hidden]){display:block!important}@media(max-width:760px){.fw-cards{grid-template-columns:1fr}.fw-po-summary{grid-template-columns:1fr}.fw-panel form input,.fw-panel form select{width:100%}.fw-head{align-items:start;gap:8px;flex-direction:column}}';document.head.appendChild(style);
+
+style.textContent+='.fw-panel button[data-fw-exclude-lot]{background:#fff1f1;color:#9b1c1c;border:1px solid #efb8b8}.fw-panel button[data-fw-restore-lot]{background:#e7f3ff;color:#123b60;border:1px solid #b9d1e8}.fw-panel button[data-fw-exclude-lot]:disabled{opacity:.5;cursor:not-allowed}';
 style.textContent+='.fw-source-picker{display:grid!important;gap:6px;width:100%;font-weight:800;color:#54708e}.fw-source-picker select{width:100%;max-width:100%}[data-fw-consumption-note]{display:block;width:100%;padding:2px 0;font-size:12px;line-height:1.5}';
 style.textContent+=`
 .fw-po-supplier-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:14px;margin-top:14px}
@@ -441,7 +443,7 @@ function purchaseStage(root,stage){
  root.querySelector('[data-fw-ordered]').hidden=stage==='need';
  root.querySelector('[data-fw-order-summary]').hidden=stage!=='ordered';
  const readyOrders=root.querySelector('[data-fw-ready-orders]');
- if(readyOrders)readyOrders.hidden=stage!=='history';
+ if(readyOrders)readyOrders.hidden=false;
  filterPurchaseRows(root);
 }
 function filterPurchaseRows(root){
@@ -515,7 +517,8 @@ function purchasePaymentArgs(data){
  return {p_payment_terms:String(data.payment_terms??'').trim()||null,p_payment_days:days.length?days.map(Number):null};
 }
 
-function purchaseOrderView(readyOrders=''){
+function purchaseOrderView(readyOrders){
+ readyOrders??=buying.readyOrdersHTML?.()||'';
  const plan=materialPurchasePlan();
  const partial=plan.unlinked.length>0;
  const unknown=!state.loaded||state.factionCountsError||plan.fabrics.some(row=>row.buy===null);
@@ -551,7 +554,7 @@ function purchaseOrderView(readyOrders=''){
  const statusOptions=Object.entries(purchaseReportStatuses).map(([key,label])=>'<option value="'+esc(key)+'">'+esc(label)+'</option>').join('');
  const reportControls='<div class="fw-tabs" aria-label="Relatórios de compra"><label class="fw-field">Status do pedido<select data-fw-report-status>'+statusOptions+'</select></label><button type="button" data-fw-purchase-report="general">Resumo geral</button><label class="fw-field">Fornecedor do relatório<select data-fw-report-supplier><option value="">Selecione um fornecedor</option>'+state.suppliers.filter(supplier=>suppliersWithOrders.has(supplier.id)).map(supplier=>'<option value="'+esc(supplier.id)+'">'+esc(supplier.trade_name||supplier.legal_name)+'</option>').join('')+'</select></label><button type="button" data-fw-purchase-report="supplier">Relatório por fornecedor</button></div><p class="fw-error" data-fw-purchase-report-error role="alert" hidden></p>';
  const newOrder=state.canManagePurchases?'<div class="fw-tabs"><button type="button" data-fw-new-purchase>+ Novo pedido de compra</button></div>':'';
- return '<div class="fw-panel fw-purchase-orders"><h3>Ordens de compra de tecido</h3>'+newOrder+'<p data-fw-purchase-notice role="status" hidden></p><p class="fw-error" data-fw-exclude-error role="alert" hidden></p>'+reportControls+stages+(readyOrders?'<div data-fw-ready-orders hidden>'+readyOrders+'</div>':'')+'<div data-fw-shortages hidden>'+materialCoverageView(true,plan)+'</div><div data-fw-ordered hidden><details class="fw-catalog-edit" data-fw-order-summary><summary>Resumo dos pedidos</summary>'+cards+'</details><label>Buscar pedido<input type="search" data-fw-purchase-search placeholder="Pedido, fornecedor, tecido ou cor"></label><div data-fw-purchase-meta hidden>'+rows+'</div><div class="fw-po-supplier-grid" data-fw-purchase-cards></div><p data-fw-purchase-empty hidden>Nenhum pedido para esta seleção.</p></div></div>';
+ return '<div class="fw-panel fw-purchase-orders"><h3>Compras de tecidos e produtos acabados</h3>'+newOrder+'<p data-fw-purchase-notice role="status" hidden></p><p class="fw-error" data-fw-exclude-error role="alert" hidden></p>'+reportControls+stages+(readyOrders?'<div data-fw-ready-orders>'+readyOrders+'</div>':'')+'<div data-fw-shortages hidden>'+materialCoverageView(true,plan)+'</div><div data-fw-ordered hidden><details class="fw-catalog-edit" data-fw-order-summary><summary>Resumo dos pedidos</summary>'+cards+'</details><label>Buscar pedido<input type="search" data-fw-purchase-search placeholder="Pedido, fornecedor, tecido ou cor"></label><div data-fw-purchase-meta hidden>'+rows+'</div><div class="fw-po-supplier-grid" data-fw-purchase-cards></div><p data-fw-purchase-empty hidden>Nenhum pedido para esta seleção.</p></div></div>';
 }
 const purchaseLogistics={COTACAO:'Cotação',CONFIRMADO:'Confirmado',EM_TRANSPORTE:'Em transporte'};
 const purchaseDate=date=>date?String(date).slice(0,10).split('-').reverse().join('/'):'—';
@@ -1052,7 +1055,7 @@ const addDays=serviceOrderDueDate;
 function stockPanelGroup(heading){
  if(/Cadastrar referência de fornecedor|Referências comerciais por fornecedor|Relacionar códigos/.test(heading))return 'catalog';
  if(heading==='Fornecedor')return 'suppliers';
- if(['Ordens de compra de tecido','Acompanhamento geral dos pedidos de tecido'].includes(heading))return 'purchases';
+ if(['Ordens de compra de tecido','Compras de tecidos e produtos acabados','Acompanhamento geral dos pedidos de tecido'].includes(heading))return 'purchases';
  if(heading==='Registrar compra recebida / lote')return 'receipt';
  if(heading==='Lotes recebidos e aprovação')return 'lots';
  return 'stock';
@@ -1080,12 +1083,63 @@ function stockPanels(mode){
  return [...t.content.children].filter(el=>stockPanelGroup(el.querySelector('h3')?.textContent||'')===mode).map(el=>el.outerHTML).join('')+
  (mode==='suppliers'?supplierListView():'');
 }
+function lotRemovalState(id){
+ const lot=state.lots.find(row=>row.id===id);
+ if(!lot)throw Error('Lote não encontrado. Atualize os dados.');
+ const moves=state.moves.filter(row=>row.lot_id===id);
+ const onhand=Math.round(moves.reduce((sum,row)=>sum+n(row.stock_delta_m),0)*1000)/1000;
+ const reserved=Math.round(moves.reduce((sum,row)=>sum+n(row.reserved_delta_m),0)*1000)/1000;
+ const lastRemoval=moves.find(row=>String(row.idempotency_key||'').startsWith('lot-exclude:')&&!moves.some(other=>other.idempotency_key==='lot-restore:'+row.id));
+ return {lot,onhand,reserved,lastRemoval};
+}
+function lotActions(id){
+ if(!state.canManagePurchases||!state.canOperateFaction)return '';
+ const {onhand,reserved,lastRemoval}=lotRemovalState(id);
+ if(onhand===0&&lastRemoval)return '<button type="button" data-fw-restore-lot="'+esc(id)+'">Restaurar saldo excluído</button><small>Excluído do disponível · histórico preservado</small>';
+ if(onhand<=0)return '<small>Sem saldo disponível</small>';
+ return '<button type="button" data-fw-exclude-lot="'+esc(id)+'" '+(reserved!==0?'disabled title="Libere as reservas deste lote antes de excluir o saldo"':'')+'>Excluir do disponível</button>'+(reserved!==0?'<small>Há reserva vinculada. Libere-a antes de excluir.</small>':'');
+}
+async function changeLotAvailability(id,restore=false,request,reason,expected){
+ if(!state.canManagePurchases||!state.canOperateFaction)throw Error('Sem permissão para ajustar o estoque.');
+ const {lot,onhand,reserved,lastRemoval}=lotRemovalState(id);
+ if(restore){
+  if(onhand!==0||!lastRemoval)throw Error('O saldo mudou. Atualize os dados antes de restaurar.');
+ }else{
+  if(onhand<=0||reserved!==0)throw Error('O lote precisa ter saldo e estar sem reservas para excluir.');
+  if(expected!==onhand)throw Error('O saldo mudou. Atualize os dados e confira novamente.');
+  if(!reason?.trim())throw Error('Informe o motivo da exclusão.');
+ }
+ return rpc('fabric_post_stock_movement',{p_organization_id:state.org,p_lot_id:lot.id,
+  p_movement_type:restore?'AJUSTE_ENTRADA':'AJUSTE_SAIDA',p_quantity_m:restore?n(lastRemoval.quantity_m):onhand,
+  p_order_item_id:null,p_idempotency_key:restore?'lot-restore:'+lastRemoval.id:'lot-exclude:'+request,
+  p_notes:restore?'Restauração do saldo excluído · movimento '+lastRemoval.id:'Exclusão do disponível · '+reason.trim()});
+}
+function openLotAvailability(id,restore=false){
+ if(!state.canManagePurchases||!state.canOperateFaction)return;
+ const {lot,onhand,lastRemoval}=lotRemovalState(id),quantity=restore?n(lastRemoval?.quantity_m):onhand;
+ const dialog=purchasePopup(null,'lot-adjust',id,restore?'Restaurar saldo do lote':'Excluir lote do disponível',
+  '<p><b>'+esc(lot.lot_code)+'</b> · NF '+esc(lot.invoice_number||'não informada')+' · '+br(quantity,3)+' m</p>'+
+  '<p>A ação registra um ajuste de estoque. A nota fiscal, o recebimento e o pedido de compra continuam no histórico; ela não cancela a compra nem o financeiro.</p>'+
+  '<form data-fw-lot-availability>'+(restore?'':'<label class="fw-field">Motivo da exclusão<textarea name="reason" required rows="2"></textarea></label>')+
+  purchasePopupError+'<button type="submit">'+(restore?'Confirmar restauração':'Confirmar exclusão do disponível')+'</button><button type="button" data-fw-po-close>Cancelar</button></form>');
+ const request=uid();let saved=false;
+ dialog.querySelector('form').addEventListener('submit',async event=>{
+  event.preventDefault();event.stopPropagation();if(dialog.dataset.saving==='true')return;
+  dialog.dataset.saving='true';const buttons=[...dialog.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
+  const error=dialog.querySelector('[data-fw-po-error]');error.hidden=true;
+  try{
+   if(!saved){await changeLotAvailability(id,restore,request,dialog.querySelector('[name="reason"]')?.value,onhand);saved=true;}
+   await reload();render();dialog.close();dialog.remove();window.dispatchEvent(new Event('gao-production-updated'));
+  }catch(err){error.textContent=(saved?'Ajuste salvo; tente atualizar a lista. ': '')+(err.message||String(err));error.hidden=false;}
+  finally{dialog.dataset.saving='false';buttons.forEach(b=>b.disabled=false);}
+ });
+}
 function stockLotsView(){
  const groups=new Map();for(const lot of state.lots){const key=String(lot.invoice_number||'Sem NF')+'|'+String(lot.supplier_id||'');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(lot);}
  return '<div class="fw-panel"><h3>Lotes por nota fiscal</h3><p>Abra uma nota para consultar seus tecidos, quantidades, custos e situação da qualidade.</p><label>Buscar nota ou tecido<input type="search" data-fw-lots-search placeholder="NF, lote, tecido ou referência"></label>'+([...groups.values()].map(lots=>{
  const supplier=state.suppliers.find(x=>x.id===lots[0].supplier_id),pending=lots.filter(l=>l.quality_status==='PENDENTE').length;
  const search=lots.map(l=>{const f=state.fabric.find(x=>x.id===l.fabric_id);return [l.invoice_number,l.lot_code,f?.name,f?.code,f?.color_reference].join(' ')}).join(' ').toLocaleLowerCase('pt-BR');
- return '<details class="fw-po-order" data-fw-lots-row data-search="'+esc(search)+'"><summary><b>NF '+esc(lots[0].invoice_number||'não informada')+' • '+esc(supplier?.trade_name||supplier?.legal_name||'Fornecedor não informado')+'</b><span class="fw-order-meter">'+lots.length+' lote(s) • '+br(lots.reduce((a,l)=>a+n(l.quantity_received_m),0),3)+' m • '+pending+' aguardando inspeção</span></summary><div class="fw-table-scroll"><table><thead><tr><th>Tecido / cor / Q</th><th>Lote</th><th>Recebido</th><th>Custo efetivo</th><th>Qualidade</th><th>Ação</th></tr></thead><tbody>'+lots.map(l=>{const f=state.fabric.find(x=>x.id===l.fabric_id);return '<tr><td>'+esc(f?.name||'—')+'<small>'+esc(f?.color||'')+' • Ref. '+esc(f?.color_reference||'—')+' • Q'+esc(f?.quality_code||'—')+'</small></td><td>'+esc(l.lot_code)+'</td><td>'+br(l.quantity_received_m,3)+' m</td><td>R$ '+br(l.effective_price_per_m,4)+'/m</td><td>'+esc(l.quality_status)+'</td><td><button type="button" data-fw-open-lot-quality="'+l.id+'">Ver avaliação</button></td></tr>'}).join('')+'</tbody></table></div></details>';
+ return '<details class="fw-po-order" data-fw-lots-row data-search="'+esc(search)+'"><summary><b>NF '+esc(lots[0].invoice_number||'não informada')+' • '+esc(supplier?.trade_name||supplier?.legal_name||'Fornecedor não informado')+'</b><span class="fw-order-meter">'+lots.length+' lote(s) • '+br(lots.reduce((a,l)=>a+n(l.quantity_received_m),0),3)+' m • '+pending+' aguardando inspeção</span></summary><div class="fw-table-scroll"><table><thead><tr><th>Tecido / cor / Q</th><th>Lote</th><th>Recebido</th><th>Saldo atual</th><th>Custo efetivo</th><th>Qualidade</th><th>Ação</th></tr></thead><tbody>'+lots.map(l=>{const f=state.fabric.find(x=>x.id===l.fabric_id);return '<tr><td>'+esc(f?.name||'—')+'<small>'+esc(f?.color||'')+' • Ref. '+esc(f?.color_reference||'—')+' • Q'+esc(f?.quality_code||'—')+'</small></td><td>'+esc(l.lot_code)+'</td><td>'+br(l.quantity_received_m,3)+' m</td><td>'+br(lotRemovalState(l.id).onhand,3)+' m</td><td>R$ '+br(l.effective_price_per_m,4)+'/m</td><td>'+esc(l.quality_status)+'</td><td><button type="button" data-fw-open-lot-quality="'+l.id+'">Ver avaliação</button>'+lotActions(l.id)+'</td></tr>'}).join('')+'</tbody></table></div></details>';
  }).join('')||'<p>Nenhum lote recebido.</p>')+'</div>';
 }
 
@@ -1128,8 +1182,18 @@ function purchaseCreateForm(suppliers){
 function openFabricPurchaseDraft(plan,row,origin=null){
  return openPurchaseCreate({plan,row,origin});
 }
-function openPurchaseCreate({root,plan,row,origin}){
+function openPurchaseCreate({root,plan,row,origin,kind}){
  if(!state.canManagePurchases)return;
+ if(!plan&&!kind){
+  const chooser=purchasePopup(root,'choose','','Novo pedido de compra','<p>O que você vai comprar?</p><label class="fw-field">Tipo de compra<select data-fw-purchase-kind><option value="">Selecione o tipo</option><option value="TECIDO">Tecido · quantidade em metros</option><option value="PRODUTO_ACABADO">Produto acabado · quantidade em peças</option></select></label>');
+  chooser.querySelector('[data-fw-purchase-kind]').addEventListener('change',event=>{
+   const selected=event.target.value;if(!selected)return;
+   chooser.close();chooser.remove();
+   if(selected==='PRODUTO_ACABADO')buying.newReadyPurchase();
+   else openPurchaseCreate({root,kind:'TECIDO'});
+  });
+  return chooser;
+ }
  const suppliers=state.suppliers.filter(s=>s.active!==false&&(!plan||
   purchaseReferenceChoices(state.fabric,plan.fabric.standard_id,s.id).length>0));
  const hint=plan?(plan.missing==null?internalName(plan.fabric)+' · Informe a quantidade do pedido.':
@@ -1542,6 +1606,9 @@ document.addEventListener('input',event=>{
  for(const row of input.closest('details').querySelectorAll('[data-fw-forecast-row]'))row.hidden=!row.dataset.search.includes(query);
 });
 document.addEventListener('click',async e=>{
+ const excludeLot=e.target.closest('[data-fw-exclude-lot]');if(excludeLot){openLotAvailability(excludeLot.dataset.fwExcludeLot);return;}
+ const restoreLot=e.target.closest('[data-fw-restore-lot]');if(restoreLot){openLotAvailability(restoreLot.dataset.fwRestoreLot,true);return;}
+
  const budgetLink=e.target.closest('[data-fw-budget-link]');
  if(budgetLink){
   e.preventDefault();
@@ -1811,10 +1878,10 @@ function factionAvailableStock(){
  const lots=(!state.canReserveFaction&&state.factionStock?.lots)||liveBalances('cut').filter(lot=>lot.quality_status==='APROVADO'&&lot.onhand>0)
   .map(lot=>({...lot,fabric_label:internalName(state.fabric.find(fabric=>fabric.id===lot.fabric_id))}));
  const rows=lots.map(lot=>'<tr><td>'+esc(lot.fabric_label)+'</td><td>'+esc(lot.lot_code)+'</td><td>'+br(lot.onhand,3)+
-  ' m</td><td>'+br(lot.reserved,3)+' m</td><td><strong>'+br(Math.max(0,n(lot.onhand)-n(lot.reserved)),3)+' m</strong></td></tr>').join('');
+  ' m</td><td>'+br(lot.reserved,3)+' m</td><td><strong>'+br(Math.max(0,n(lot.onhand)-n(lot.reserved)),3)+' m</strong></td><td>'+lotActions(lot.id)+'</td></tr>').join('');
  const lotsView='<section class="fw-panel"><h3>Lotes liberados para reserva</h3><p>Disponível é o saldo do lote após descontar as reservas. A posição física informada aparece separadamente abaixo.</p>'+
-  '<div class="fw-table-scroll"><table><thead><tr><th>Tecido</th><th>Lote</th><th>Saldo do lote</th><th>Reservado</th><th>Disponível</th></tr></thead><tbody>'+
-  (rows||'<tr><td colspan="5">Nenhum lote liberado com saldo.</td></tr>')+'</tbody></table></div></section>';
+  '<div class="fw-table-scroll"><table><thead><tr><th>Tecido</th><th>Lote</th><th>Saldo do lote</th><th>Reservado</th><th>Disponível</th><th>Ação</th></tr></thead><tbody>'+
+  (rows||'<tr><td colspan="6">Nenhum lote liberado com saldo.</td></tr>')+'</tbody></table></div></section>';
  const latest=state.factionInventories?.[0];
  const current=latest?factionStockPosition(latest.lines.map(row=>({...row,source_key:latest.id,reported_on:latest.counted_on})),false,true):
   state.factionStock?factionStockPosition(state.factionStock.counts,false):factionStockPosition();

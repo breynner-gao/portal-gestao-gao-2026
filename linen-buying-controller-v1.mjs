@@ -270,6 +270,29 @@ export function createBuyingController(env) {
       throw Error("Informe uma quantidade inteira positiva de peças.");
     return value;
   }
+  function directReadyProducts() {
+    const products = new Map();
+    for (const row of env.buyingSnapshot()) {
+      const key = String(row.produtoId || "").trim();
+      if (key && row.produtoNome) products.set(key, {key, name: row.produtoNome});
+    }
+    return [...products.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+  }
+  function newReadyPurchase() {
+    if (!state.canManagePurchases) throw Error("Sem permissão para registrar compras.");
+    const products=directReadyProducts();
+    const picker='<label class="fw-field">Produto acabado · referência / peça<select name="productReference" required><option value="">Selecione a peça, tamanho e cor</option>'+products.map(row=>`<option value="${esc(row.key)}">${esc(row.key)} · ${esc(row.name)}</option>`).join("")+'</select></label>';
+    const d=modal("Novo pedido · produto acabado", '<p>Compra de peças prontas. Quantidade em peças e preço por unidade.</p>'+
+      (products.length?'':'<p role="alert">Atualize a base de enxoval para carregar os produtos.</p>')+
+      form("create",picker+field("Número da OC","orderNumber","text","","required")+
+      `<label class="fw-field">Fornecedor<select name="supplierId" required>${options()}</select></label>`+
+      field("Quantidade (peças)","quantity","number","",'min="1" step="1" required')+
+      field("Preço unitário (R$/peça)","unitPrice","number","",'min="0" step=".0001" required')+
+      field("Data do pedido","orderedDate","date",day(),"required")+
+      field("Previsão de entrega","expectedDate","date")+field("Observação","notes","text"),"Registrar pedido de produto acabado"),"ready-create");
+    d.dataset.directPurchase="true";
+    return d;
+  }
   function pieceDraft(key) {
     const row = rowFor(key);
     if (!row || !row.ready)
@@ -399,10 +422,13 @@ export function createBuyingController(env) {
       } else if (action) {
         if (action === "create") {
           const row = rowFor(values.productReference);
-          if (!row?.ready)
-            throw Error("Atualize o planejamento antes de comprar.");
+          if(d.dataset.directPurchase === "true") {
+            const product=directReadyProducts().find(item=>item.key===values.productReference);
+            if(!product) throw Error("Selecione um produto válido da base de enxoval.");
+            values.productName=product.name;
+          } else if (!row?.ready) throw Error("Atualize o planejamento antes de comprar.");
           if (
-            Number(values.quantity) > row.toOrder &&
+            row?.ready && Number(values.quantity) > row.toOrder &&
             !confirm(
               "A compra supera a necessidade atual. Confirmar quantidade adicional?",
             )
@@ -663,5 +689,5 @@ export function createBuyingController(env) {
     },
     true,
   );
-  return { view, model, restore, tool };
+  return { view, model, restore, tool, newReadyPurchase, readyOrdersHTML };
 }
