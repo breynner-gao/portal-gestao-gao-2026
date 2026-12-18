@@ -44,7 +44,7 @@ test('novo pedido direto fica disponível fora dos filtros de estágio para quem
  assert.doesNotMatch(allowed,/<form data-fw-form="purchaseOrder"/);
  assert.doesNotMatch(html,/<details class="fw-po-order"/);
 });
-test('pedido direto aceita itens sem demanda e reutiliza a chave em caso de nova tentativa',async()=>{
+test('pedido de tecido solicita número automático e reutiliza a chave em nova tentativa',async()=>{
  const h=harness();
  h.state.fabric=[{id:'f1',standard_id:'s1',supplier_id:'sup',active:true,homologated:true,standard_link_approved:true}];
  const fields={fabric_id:'f1',ordered_m:'15.125',purchase_price_per_m:'25.50'};
@@ -57,13 +57,14 @@ test('pedido direto aceita itens sem demanda e reutiliza a chave em caso de nova
  await h.submit(form);
  const [first,retry]=h.calls;
  assert.match(first.url,/fabric_create_purchase_order_with_payment$/);
- assert.equal(first.body.p_order_number,'OC 91');
+ assert.equal(first.body.p_order_number,null);
  assert.deepEqual(first.body.p_lines,[{fabric_id:'f1',ordered_m:15.125,purchase_price_per_m:25.5}]);
  assert.deepEqual(first.body.p_payment_days,[30,60]);
  assert.equal(first.body.p_idempotency_key,retry.body.p_idempotency_key);
  const html=h.purchaseCreateForm([{id:'sup',trade_name:'Fornecedor'}]);
  assert.match(html,/name="supplier_id"/);
  assert.match(html,/data-fw-add-po-line/);
+ assert.match(html,/name="order_number" value="Gerado automaticamente ao salvar" readonly disabled/);
  assert.doesNotMatch(html,/Preparar pedido/);
 });
 test('abrir avaliação de lote aprovado mostra somente seu histórico',()=>{const h=harness();h.state.lots=[{id:'l1',lot_code:'A',quality_status:'APROVADO',quantity_received_m:1}];h.state.qualityLot='l1';h.state.inspections=[{lot_id:'l1',inspection_status:'APROVADO',notes:'Parecer do lote A'},{lot_id:'l2',notes:'Outro lote'}];const html=h.qualityView();assert.match(html,/Parecer do lote A/);assert.doesNotMatch(html,/Outro lote/);});
