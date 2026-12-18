@@ -5,7 +5,7 @@ import {createFactionDesk} from '../fabric-faction-portal-v1.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {purchaseReportStatuses,formatPurchasePaymentDays,renderPurchaseReport} from '../fabric-purchase-report-v1.mjs';
+import {purchaseReportStatuses,formatPurchasePaymentDays,renderPurchaseReport,purchaseReportSuppliers} from '../fabric-purchase-report-v1.mjs';
 import {readFile} from 'node:fs/promises';
 import * as linenRules from '../linen-risk-rules-v150.mjs';
 import * as rules from '../fabric-workflow-rules-v1.mjs';
@@ -13,7 +13,7 @@ import * as standards from '../fabric-standard-rules-v1.mjs';
 import {createFabricWorkbookImport} from '../fabric-workbook-import-v1.mjs';
 const source=await readFile(new URL('../fabric-workflow-ui-v1.js',import.meta.url),'utf8');
 function harness(){
- const calls=[];const context={bindGaoDispatch(){},invoicePaymentKey,localDay,createTextileCostDashboard,purchaseReportStatuses,formatPurchasePaymentDays,...linenRules,...rules,...standards,createFactionWorkflow,createFactionDesk,createFabricWorkbookImport,createBuyingController:()=>({view:()=>'',restore(){}}),console,Event:class{},crypto:{randomUUID:()=> 'test-key'},window:{GAO_LINEN_NEED_SNAPSHOT:[],dispatchEvent(){}},document:{createElement:()=>({textContent:''}),head:{appendChild(){}},addEventListener(){},querySelector:()=>null,documentElement:{}},MutationObserver:class{observe(){}},setInterval(){},FormData:class{constructor(form){this.form=form}entries(){return Object.entries(this.form.values)}},fetch:async(url,options)=>{calls.push({url,body:options.body?JSON.parse(options.body):null});return{ok:true,text:async()=> '[]'}}};
+ const calls=[];const context={bindGaoDispatch(){},invoicePaymentKey,localDay,createTextileCostDashboard,purchaseReportStatuses,formatPurchasePaymentDays,purchaseReportSuppliers,...linenRules,...rules,...standards,createFactionWorkflow,createFactionDesk,createFabricWorkbookImport,createBuyingController:()=>({view:()=>'',restore(){}}),console,Event:class{},crypto:{randomUUID:()=> 'test-key'},window:{GAO_LINEN_NEED_SNAPSHOT:[],dispatchEvent(){}},document:{createElement:()=>({textContent:''}),head:{appendChild(){}},addEventListener(){},querySelector:()=>null,documentElement:{}},MutationObserver:class{observe(){}},setInterval(){},FormData:class{constructor(form){this.form=form}entries(){return Object.entries(this.form.values)}},fetch:async(url,options)=>{calls.push({url,body:options.body?JSON.parse(options.body):null});return{ok:true,text:async()=> '[]'}}};
  vm.createContext(context);vm.runInContext(source.replace(/^(?:import[^\n]+\n)+/,'').replace(/\}\)\(\);\s*$/,'window.test={lotRemovalState,lotActions,changeLotAvailability,state,submit,forecastProductMatrix,orderStats,trackingView,createOrder,catalogModelValues,catalogAction,catalogManagementView,stockPanelGroup,stockLotsView,purchaseOrderView,purchaseOrderBody,purchaseSupplierBody,qualityView,purchaseCreateForm,demandDrafts,demandQuantity,demandRequestedPieces,materialPurchasePlan,materialCoverageView,physicalFactionMeters,materialLinkInfo,trackingReconciled,reconciliationLine,reconciliationStockPlan,recipeSourceChoices,recipeCostValues,applyRecipeCost,internalFabricOptions,planningFabrics,standardsManagementView,recipeView};})();'),context);
  context.window.test.state.org='org';context.window.test.state.session={access_token:'session',user:{id:'user'}};return{...context.window.test,calls,document:context.document,window:context.window};
 }
@@ -285,3 +285,11 @@ test('restauração referencia o movimento original e impede nova entrada após 
 });
 
 test('histórico de lote separa recebido e saldo atual nas colunas correspondentes',()=>{const h=harness();h.state.lots=[{id:'l1',fabric_id:'f1',quantity_received_m:5000}];h.state.moves=[{lot_id:'l1',stock_delta_m:5000},{lot_id:'l1',stock_delta_m:-5000}];const html=h.stockLotsView();assert.match(html,/<th>Recebido<\/th><th>Saldo atual<\/th>/);assert.match(html,/5\.000 m<\/td><td>0 m<\/td>/);});
+
+
+test('filtro de fornecedor inclui peças prontas sem exigir compra de tecido',()=>{
+ const h=harness();h.state.suppliers=[{id:'fabric',trade_name:'Tecido'},{id:'ready',trade_name:'UNITEXTIL'},{id:'unused',trade_name:'Sem pedido'}];
+ h.state.purchaseOrders=[{id:'f1',supplier_id:'fabric',status:'ABERTA'}];h.state.pieceOrders=[{id:'p1',supplier_id:'ready'}];
+ const html=h.purchaseOrderView();const select=html.match(/data-fw-report-supplier>[\s\S]*?<\/select>/)[0];
+ assert.match(select,/UNITEXTIL/);assert.match(select,/Tecido/);assert.doesNotMatch(select,/Sem pedido/);
+});

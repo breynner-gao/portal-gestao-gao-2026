@@ -1,4 +1,5 @@
 import { normalizeFabricNumber as n, summarizeFabricPurchaseOrder } from './fabric-workflow-rules-v1.mjs?v=3';
+import { groupReadyOrders, readyLineCents } from './linen-ready-order-rules-v1.mjs?v=1';
 import { reportCss } from './relave-daily-report-v1.mjs?v=2';
 
 export const purchaseReportStatuses = Object.freeze({
@@ -17,7 +18,7 @@ export function formatPurchasePaymentDays(days){
  return days.join(' / ')+(days.length===1&&days[0]===1?' dia':' dias');
 }
 
-export function renderPurchaseReport(data,{supplierId,orderId,orderIds,statusFilter='',logo,issuedAt=new Date()}={}){
+function renderFabricPurchaseReport(data,{supplierId,orderId,orderIds,statusFilter='',logo,issuedAt=new Date()}={}){
  const e=value=>String(value??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const qty=value=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(value)+' m';
  const money=(value,digits=2)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:digits}).format(value);
@@ -105,4 +106,59 @@ export function renderPurchaseReport(data,{supplierId,orderId,orderIds,statusFil
  <h2>Ordens de compra</h2>${table(['OC / fornecedor','Pedido / previsão','Situação','Condição / prazo de pagamento','Pedido / recebido','A receber','Valor previsto'],rows.map(r=>[r.o.order_number+' · '+name(r.supplier),date(r.o.ordered_date)+' / '+date(r.o.expected_date),r.status,[r.o.payment_terms,r.o.payment_days?.length?formatPurchasePaymentDays(r.o.payment_days):null].filter(Boolean).join(' · '),qty(r.ordered)+' / '+qty(r.received),qty(r.pending),money(r.planned/100)]))}`:details||'<p>Nenhuma ordem de compra encontrada.</p>'}
  ${technicalBlock}
  </main></body></html>`;
+}
+
+// Both purchase sources share suppliers; quantities retain their own unit.
+export function purchaseReportSuppliers(data){
+ const ids=new Set([...(data.purchaseOrders||[]),...(data.pieceOrders||[])].map(order=>order.supplier_id));
+ return (data.suppliers||[]).filter(supplier=>ids.has(supplier.id));
+}
+
+export function renderPurchaseReport(data,options={}){
+ const {supplierId,orderId,orderIds,statusFilter=''}=options;
+ const selected=orderIds==null?null:new Set(orderIds);
+ const scoped=(data.pieceOrders||[]).filter(order=>(!supplierId||order.supplier_id===supplierId)&&(!orderId||order.id===orderId)&&(!selected||selected.has(order.id)));
+ const fabric=renderFabricPurchaseReport(data,options);
+ if(!scoped.length)return fabric;
+ const e=value=>String(value??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const qty=value=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:0}).format(value)+' peças';
+ const money=value=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(value/100);
+ const date=value=>/^\d{4}-\d{2}-\d{2}/.test(value||'')?value.slice(0,10).split('-').reverse().join('/'):'—';
+ const name=supplier=>supplier?.trade_name||supplier?.legal_name||'Fornecedor não identificado';
+ const table=(headers,rows)=>`<table><thead><tr>${headers.map(x=>`<th scope="col">${e(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(x=>`<td>${e(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+ const statusKey=group=>({'Cancelada':'CANCELADA','Recebida':'LIBERADA','Parcial':'PARCIAL','Em andamento':'ABERTA'}[group.status]);
+ const groups=groupReadyOrders(scoped).filter(group=>orderId||!statusFilter||statusKey(group)===statusFilter);
+ const lines=groups.flatMap(group=>group.items);
+ const active=lines.filter(line=>line.status!=='CANCELADA');
+ const totals={ordered:0,received:0,pending:0,cents:0,balance:0};
+ for(const line of active){
+  const ordered=n(line.ordered_pieces),received=n(line.received_pieces),pending=Math.max(0,ordered-received);
+  totals.ordered+=ordered;totals.received+=received;totals.pending+=pending;
+  totals.cents+=readyLineCents(line.ordered_pieces,line.unit_price)??0;
+  totals.balance+=pending?readyLineCents(pending,line.unit_price)??0:0;
+ }
+ const block=`<section class="ready-purchase-report"><h2>Produtos acabados · compras em peças</h2>
+ <div class="cards"><div><strong>Ordens registradas</strong><b>${groups.length}</b><small>Agrupadas por fornecedor e código</small></div><div><strong>Peças confirmadas</strong><b>${qty(totals.ordered)}</b><small>${qty(totals.received)} recebidas · ${qty(totals.pending)} a receber</small></div><div><strong>Valor previsto confirmado</strong><b>${money(totals.cents)}</b><small>${money(totals.balance)} referente ao saldo</small></div></div>
+ <p class="note">Totais de peças excluem itens cancelados. Peças não são somadas aos metros de tecido.</p>
+ ${groups.length?groups.map(group=>{
+  const supplier=data.suppliers.find(s=>s.id===group.supplierId);
+  const code=/^OC(?:\b|-)/i.test(group.number||'')?group.number:'OC '+group.number;
+  return `<section class="order"><h2>${e(code)} · ${e(name(supplier))}</h2><p><b>Situação</b> ${e(group.status)} · ${group.items.length} item(ns)</p>
+  ${table(['Referência / produto','Pedido / previsão','Situação','Pedido (peças)','Recebido (peças)','A receber (peças)','R$/peça','Subtotal'],group.items.map(line=>[
+   [line.product_reference,line.product_name].filter(Boolean).join(' · '),date(line.ordered_date)+' / '+date(line.expected_date),line.status==='CANCELADA'?'Cancelada':n(line.received_pieces)>=n(line.ordered_pieces)?'Recebida':n(line.received_pieces)>0?'Parcial':'Em andamento',
+   qty(n(line.ordered_pieces)),qty(n(line.received_pieces)),qty(line.status==='CANCELADA'?0:Math.max(0,n(line.ordered_pieces)-n(line.received_pieces))),money(n(line.unit_price)*100),money(readyLineCents(line.ordered_pieces,line.unit_price)??0)
+  ]))}
+  <p class="order-total"><b>Valor pedido da OC</b> ${money(group.cents)}${group.items.some(line=>line.status==='CANCELADA')?' · inclui itens cancelados para preservar o histórico':''}</p>
+  ${group.items.map(line=>{
+   const receipts=(data.pieceReceipts||[]).filter(receipt=>receipt.order_id===line.id);
+   return (line.notes?`<p><b>${e(line.product_name)} · observações</b> ${e(line.notes)}</p>`:'')+(receipts.length?`<h3>Recebimentos · ${e(line.product_name)}</h3>${table(['NF','Data real','Quantidade aceita','R$/peça'],receipts.map(receipt=>[receipt.invoice_number||'Não informada',date(receipt.received_date),qty(n(receipt.accepted_pieces)),money(n(receipt.unit_price)*100)]))}`:'');
+  }).join('')}</section>`;
+ }).join(''):'<p>Nenhuma ordem de peças prontas para os filtros selecionados.</p>'}</section>`;
+ const fabricScope=(data.purchaseOrders||[]).some(order=>(!supplierId||order.supplier_id===supplierId)&&(!orderId||order.id===orderId)&&(!selected||selected.has(order.id)));
+ if(fabricScope)return fabric.replace('Resumo geral de compras de tecido','Resumo geral de compras de tecidos e produtos acabados').replace('Volume confirmado','Tecido confirmado (metros)').replace('Ordens registradas','Ordens de tecido').replace('Valor previsto confirmado','Valor confirmado de tecidos').replace('</main>',block+'</main>');
+ const supplier=data.suppliers.find(s=>s.id===supplierId);
+ const title=orderId?'Ordem de compra de produtos acabados':supplierId?'Relatório de compras por fornecedor':'Resumo geral de compras';
+ const header=fabric.match(/<header>[\s\S]*?<\/header>/)?.[0].replace(/<h1>[\s\S]*?<\/h1>/,`<h1>${title}</h1>`)||`<header><h1>${title}</h1></header>`;
+ const supplierInfo=supplier?`<h2>Fornecedor</h2>${table(['Razão social','CNPJ','Contato'],[[supplier.legal_name,supplier.cnpj,supplier.contact]])}`:'';
+ return fabric.slice(0,fabric.indexOf('<main>')).replace(/<title>[\s\S]*?<\/title>/,`<title>GAO · ${title}</title>`)+`<main>${header}${supplierInfo}${block}</main></body></html>`;
 }
