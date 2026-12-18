@@ -21,7 +21,7 @@ await db.exec(await read('supabase/migrations/20261105184838_fabric_purchase_ord
 await db.exec(await read('supabase/migrations/20261117130500_fabric_purchase_payment.sql'));
 await db.exec(await read('supabase/migrations/20261111103428_linen_ready_purchases.sql'));
 await db.exec(await read('supabase/migrations/20261217225415_linen_ready_audit_source.sql'));
-await db.exec(await read('supabase/migrations/20261218130619_linen_ready_multi_item_orders.sql'));
+await db.exec(await read('supabase/migrations/20261218132955_linen_ready_multi_item_orders.sql'));
 let passed=0;const check=(fn)=>{fn();passed++;};
 const line=(ref,q='10',p='25.0000')=>({productReference:ref,productName:'Peça '+ref,quantity:q,unitPrice:p});
 const request=()=>crypto.randomUUID();
