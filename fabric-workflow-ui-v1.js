@@ -8,7 +8,7 @@ import {createFactionWorkflow} from '/fabric-faction-workflow-v1.mjs?v=25';
 import {createFactionDesk} from '/fabric-faction-portal-v1.mjs?v=6';
 import {createFabricWorkbookImport} from '/fabric-workbook-import-v1.mjs?v=1';
 import {buildPendingProductionCoverage,applyPendingProductionCoverage,compactDimensionKey} from '/linen-risk-rules-v150.mjs?v=230';
-import {createBuyingController} from '/linen-buying-controller-v1.mjs?v=13';
+import {createBuyingController} from '/linen-buying-controller-v1.mjs?v=14';
 import { fabricCatalogVariantKey, fabricInvoiceAliasKey, summarizeFabricPurchaseOrder, groupPendingFabricLotsByInvoice, latestFabricConsumptionByVariant, fabricCostReferenceLabel, normalizeFabricNumber, serviceOrderDueDate } from '/fabric-workflow-rules-v1.mjs?v=3'; import {sameFabricStandard,groupFabricStandards,purchaseReferenceChoices} from '/fabric-standard-rules-v1.mjs?v=2';
 (() => {
 'use strict';
@@ -1172,7 +1172,7 @@ function purchaseCreateForm(suppliers){
  const options=suppliers.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.trade_name||s.legal_name)+'</option>').join('');
  return '<form data-fw-form="purchaseOrder"><div class="fw-po-fields">'+
   '<label class="fw-field">Fornecedor<select name="supplier_id" required><option value="">Selecione o fornecedor</option>'+options+'</select></label>'+
-  '<label class="fw-field">Número do pedido / OC<input name="order_number" maxlength="100" required></label>'+
+  '<label class="fw-field">Código da OC<input name="order_number" value="Gerado automaticamente ao salvar" readonly disabled></label>'+
   '<label class="fw-field">Data do pedido<input name="ordered_date" type="date" value="'+localDay(new Date().toISOString())+'" required></label>'+
   '<label class="fw-field">Previsão de entrega<input name="expected_date" type="date"></label>'+
   purchasePaymentFields()+'<label class="fw-field fw-po-notes">Observação (opcional)<textarea name="notes" rows="2"></textarea></label></div>'+
@@ -1215,12 +1215,13 @@ function openPurchaseCreate({root,plan,row,origin,kind}){
   event.stopPropagation();
   if(dialog.dataset.saving==='true')return;
   const buttons=[...dialog.querySelectorAll('button')],action=form.querySelector('[type="submit"]');
-  const error=form.querySelector('[data-fw-po-error]'),number=form.querySelector('[name="order_number"]').value.trim();
+  const error=form.querySelector('[data-fw-po-error]');let number='';
   dialog.dataset.saving='true';
   buttons.forEach(button=>button.disabled=true);
   error.hidden=true;
   try{
    saved??=await submit(form);
+   number=saved.order_number||state.purchaseOrders.find(order=>order.id===saved.purchase_order_id)?.order_number||'';
    await reload();
    const panel=dialog.purchaseRoot;
    if(panel?.isConnected){
@@ -1429,7 +1430,7 @@ async function submit(form){
 
   const open=state.purchaseItems.filter(i=>lines.some(l=>fabricMatches(l.fabric_id,i.fabric_id))&&n(i.ordered_m)>n(i.received_m)&&state.purchaseOrders.some(o=>o.id===i.purchase_order_id&&o.status!=='CANCELADA'));if(open.length&&!confirm('Já há '+open.length+' item(ns) de compra desse tecido com saldo a receber. Consulte pedidos e transporte para evitar duplicidade. Confirma um pedido adicional?'))throw Error('Novo pedido cancelado para conferir compras existentes.');
   form.dataset.request ||= uid();
-  return rpc('fabric_create_purchase_order_with_payment',{p_organization_id:state.org,p_supplier_id:d.supplier_id,p_order_number:d.order_number.trim(),p_ordered_date:d.ordered_date||null,p_expected_date:d.expected_date||null,p_lines:lines.map(x=>({fabric_id:x.fabric_id,ordered_m:n(x.ordered_m),purchase_price_per_m:n(x.purchase_price_per_m)})),p_notes:d.notes||null,p_idempotency_key:'fabric-po-'+form.dataset.request,...purchasePaymentArgs(d)});
+  return rpc('fabric_create_purchase_order_with_payment',{p_organization_id:state.org,p_supplier_id:d.supplier_id,p_order_number:null,p_ordered_date:d.ordered_date||null,p_expected_date:d.expected_date||null,p_lines:lines.map(x=>({fabric_id:x.fabric_id,ordered_m:n(x.ordered_m),purchase_price_per_m:n(x.purchase_price_per_m)})),p_notes:d.notes||null,p_idempotency_key:'fabric-po-'+form.dataset.request,...purchasePaymentArgs(d)});
  }
  if(table==='fabric'){
   const payload={...d,organization_id:state.org,code:d.code.trim(),name:d.name.trim(),color_reference:d.color_reference.trim().toUpperCase(),quality_code:d.quality_code.trim().toUpperCase().replace(/^Q/,''),width_m:val(d,'width_m'),homologated:d.homologated==='on',standard_link_approved:table==='fabric'&&d.homologated==='on',homologated_at:d.homologated==='on'?new Date().toISOString():null,homologated_by:d.homologated==='on'?state.session.user.id:null};

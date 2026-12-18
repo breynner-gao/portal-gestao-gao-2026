@@ -1,3 +1,4 @@
+import {readyLineCents,readyOrderLines,groupReadyOrders} from "./linen-ready-order-rules-v1.mjs?v=1";
 import { createEnfestoControls } from "./fabric-enfesto-v1.mjs?v=2";
 import {
   buildBuyingRows,
@@ -6,12 +7,14 @@ import { buyingView, buyingStyles, buyingSortStyles, buyingSortLabel, sortBuying
 import { compactDimensionKey } from "./linen-risk-rules-v150.mjs?v=226";
 export function createBuyingController(env) {
   const { state, esc, n, br, rpc, reload, render, uid } = env;
+  const money=value=>Number(value).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
   let sort = null;
   let query = "",
     expanded = new Set();
   const style = document.createElement("style");
   style.textContent = buyingStyles + buyingSortStyles +
     ".fw-enfesto-line{display:flex;flex-wrap:wrap;gap:8px;align-items:end;width:100%;margin:8px 0}.fw-enfesto-line>.fw-field{flex:1 1 155px;min-width:0}.fw-enfesto-line input,.fw-enfesto-line select{width:100%;min-width:0}";
+  style.textContent += '.fw-ready-header{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;width:100%}.fw-ready-line{box-sizing:border-box;display:grid;grid-template-columns:minmax(230px,2fr) repeat(3,minmax(110px,1fr)) auto;gap:12px;align-items:end;width:100%;margin:12px 0;padding:14px;border:1px solid #b9d1e8;border-radius:10px}.fw-ready-line .fw-field{min-width:0}.fw-ready-line input,.fw-ready-line select{width:100%;min-width:0!important;box-sizing:border-box}[data-fw-ready-lines]{width:100%}[data-fw-ready-total]{width:100%;font-weight:800;font-size:1.1rem}@media(max-width:800px){.fw-ready-line{grid-template-columns:1fr 1fr}.fw-ready-line>.fw-field:first-of-type{grid-column:1/-1}}';
   document.head.appendChild(style);
   const day = () =>
     new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(
@@ -60,20 +63,15 @@ export function createBuyingController(env) {
           compactDimensionKey(row.name);
   }
   function readyOrdersHTML(key = null) {
-    const orders = (state.pieceOrders || []).filter(
-      (o) => !key || String(o.product_reference) === key,
-    );
-    return `<div class="fw-panel"><h3>Compras de peças prontas</h3>${
-      orders
-        .map((o) => {
-          const supplier = state.suppliers.find((s) => s.id === o.supplier_id),
-            receipts = (state.pieceReceipts || []).filter(
-              (r) => r.order_id === o.id,
-            );
-          return `<details class="fw-catalog-edit" data-fw-detail-key="ready-${o.id}"><summary><b>OC ${esc(o.order_number)} · ${esc(o.product_name)}</b><small>${esc(supplier?.trade_name || supplier?.legal_name || "")} · ${br(o.received_pieces, 0)} / ${br(o.ordered_pieces, 0)} recebidas · ${o.status === "CANCELADA" ? "Cancelada" : o.received_pieces >= o.ordered_pieces ? "Recebida" : "Em andamento"}</small></summary><p>Previsão: ${esc(o.expected_date || "não informada")} · R$ ${br(o.unit_price, 4)}/peça</p><div class="fw-buy-actions">${o.status !== "CANCELADA" && n(o.received_pieces) < n(o.ordered_pieces) ? `<button type="button" data-fw-ready-receive="${o.id}">Receber peças</button>` : ""}${o.status !== "CANCELADA" ? `<button type="button" data-fw-ready-edit="${o.id}">Editar pedido</button><button type="button" data-fw-ready-cancel="${o.id}">Cancelar saldo pendente</button>` : ""}</div>${receipts.map((r) => `<p>NF ${esc(r.invoice_number)} · ${br(r.accepted_pieces, 0)} peças · ${esc(r.received_date)} · R$ ${br(r.unit_price, 4)}/peça${r.rfid_confirmed ? " · Incorporado ao RFID" : ` · Saldo complementar <button type="button" data-fw-ready-rfid="${r.id}">Já incorporado à base RFID</button>`}</p>`).join("")}</details>`;
-        })
-        .join("") || "<p>Nenhum pedido de peças prontas registrado.</p>"
-    }</div>`;
+    // Group first, so opening one SKU still shows the complete supplier order.
+    const groups=groupReadyOrders(state.pieceOrders||[]).filter(group=>!key||group.items.some(item=>String(item.product_reference)===key));
+    return '<div class="fw-panel"><h3>Compras de peças prontas</h3>'+groups.map(group=>{
+      const supplier=state.suppliers.find(s=>s.id===group.supplierId);
+      return '<details class="fw-catalog-edit" data-fw-detail-key="ready-oc-'+esc(group.key)+'"><summary><b>'+(String(group.number).startsWith('OC-')?'':'OC ')+esc(group.number)+' · '+group.items.length+' item(ns)</b><small>'+esc(supplier?.trade_name||supplier?.legal_name||'')+' · '+br(group.received,0)+' / '+br(group.pieces,0)+' peças recebidas · '+group.status+' · Valor pedido R$ '+money(group.cents/100)+'</small></summary><p>Uma OC por fornecedor. Recebimentos, notas e alterações continuam separados por item.</p><div class="fw-table-scroll"><table><thead><tr><th>Referência / peça</th><th>Pedido</th><th>Recebido</th><th>Falta receber</th><th>R$/peça</th><th>Total pedido</th><th>Ações</th></tr></thead><tbody>'+group.items.map(o=>{
+        const receipts=(state.pieceReceipts||[]).filter(r=>r.order_id===o.id);
+        return '<tr><td><b>'+esc(o.product_reference+' · '+o.product_name)+'</b><small>Previsão: '+esc(o.expected_date||'não informada')+(o.status==='CANCELADA'?' · Saldo cancelado':'')+'</small></td><td>'+br(o.ordered_pieces,0)+'</td><td>'+br(o.received_pieces,0)+'</td><td>'+br(o.status==='CANCELADA'?0:Math.max(0,n(o.ordered_pieces)-n(o.received_pieces)),0)+'</td><td>R$ '+br(o.unit_price,4)+'</td><td>R$ '+money((readyLineCents(o.ordered_pieces,o.unit_price)||0)/100)+'</td><td>'+(o.status!=='CANCELADA'&&n(o.received_pieces)<n(o.ordered_pieces)?'<button type="button" data-fw-ready-receive="'+esc(o.id)+'">Receber peças</button>':'')+(o.status!=='CANCELADA'?'<button type="button" data-fw-ready-edit="'+esc(o.id)+'">Editar item</button><button type="button" data-fw-ready-cancel="'+esc(o.id)+'">Cancelar saldo do item</button>':'')+'</td></tr>'+receipts.map(r=>'<tr><td colspan="7">NF '+esc(r.invoice_number)+' · '+br(r.accepted_pieces,0)+' peças · '+esc(r.received_date)+' · R$ '+br(r.unit_price,4)+'/peça'+(r.rfid_confirmed?' · Incorporado ao RFID':' · Saldo complementar <button type="button" data-fw-ready-rfid="'+esc(r.id)+'">Já incorporado à base RFID</button>')+'</td></tr>').join('');
+      }).join('')+'</tbody></table></div></details>';
+    }).join('')+(groups.length?'':'<p>Nenhum pedido de peças prontas registrado.</p>')+'</div>';
   }
   function ongoingHTML(key = null) {
     const cutPieces = new Map();
@@ -278,36 +276,35 @@ export function createBuyingController(env) {
     }
     return [...products.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
   }
-  function newReadyPurchase() {
-    if (!state.canManagePurchases) throw Error("Sem permissão para registrar compras.");
-    const products=directReadyProducts();
-    const picker='<label class="fw-field">Produto acabado · referência / peça<select name="productReference" required><option value="">Selecione a peça, tamanho e cor</option>'+products.map(row=>`<option value="${esc(row.key)}">${esc(row.key)} · ${esc(row.name)}</option>`).join("")+'</select></label>';
-    const d=modal("Novo pedido · produto acabado", '<p>Compra de peças prontas. Quantidade em peças e preço por unidade.</p>'+
-      (products.length?'':'<p role="alert">Atualize a base de enxoval para carregar os produtos.</p>')+
-      form("create",picker+field("Número da OC","orderNumber","text","","required")+
-      `<label class="fw-field">Fornecedor<select name="supplierId" required>${options()}</select></label>`+
-      field("Quantidade (peças)","quantity","number","",'min="1" step="1" required')+
-      field("Preço unitário (R$/peça)","unitPrice","number","",'min="0" step=".0001" required')+
-      field("Data do pedido","orderedDate","date",day(),"required")+
-      field("Previsão de entrega","expectedDate","date")+field("Observação","notes","text"),"Registrar pedido de produto acabado"),"ready-create");
-    d.dataset.directPurchase="true";
-    return d;
+  function readyLine(productReference='',quantity='') {
+    const choices=directReadyProducts().map(row=>'<option value="'+esc(row.key)+'" '+(row.key===productReference?'selected':'')+'>'+esc(row.key)+' · '+esc(row.name)+'</option>').join('');
+    return '<fieldset class="fw-ready-line" data-fw-ready-line><legend>Item da OC</legend><label class="fw-field">Produto acabado · referência / peça<select name="productReference" required><option value="">Selecione a peça, tamanho e cor</option>'+choices+'</select></label>'+field('Quantidade (peças)','quantity','number',quantity,'min="1" max="999999999" step="1" required')+field('Preço unitário (R$/peça)','unitPrice','number','','min="0" step=".0001" required')+'<div class="fw-field"><span>Total do item</span><strong data-fw-ready-line-total>—</strong></div><button type="button" data-fw-ready-remove>Remover item</button></fieldset>';
+  }
+  function readyRawLines(formEl) {
+    return [...formEl.querySelectorAll('[data-fw-ready-line]')].map(line=>Object.fromEntries(['productReference','quantity','unitPrice'].map(name=>[name,line.querySelector('[name="'+name+'"]').value])));
+  }
+  function updateReadyTotals(formEl) {
+    const lines=[...formEl.querySelectorAll('[data-fw-ready-line]')];let cents=0,pieces=0,complete=true;
+    for(const line of lines){
+      const quantity=line.querySelector('[name="quantity"]').value,price=line.querySelector('[name="unitPrice"]').value;
+      const amount=readyLineCents(quantity,price);
+      line.querySelector('[data-fw-ready-line-total]').textContent=amount===null?'—':'R$ '+money(amount/100);
+      line.querySelector('[data-fw-ready-remove]').disabled=lines.length===1;
+      if(amount===null||!line.querySelector('[name="productReference"]').value)complete=false;
+      else {cents+=amount;pieces+=Number(quantity);}
+    }
+    const total=formEl.querySelector('[data-fw-ready-total]');
+    if(total)total.textContent=lines.length+' item(ns) · '+(complete?br(pieces,0)+' peças · Total R$ '+money(cents/100):'Preencha os itens para conferir o total');
+  }
+  function newReadyPurchase(productReference='',quantity='') {
+    if(!state.canManagePurchases)throw Error('Sem permissão para registrar compras.');
+    const d=modal('Nova OC · produto acabado','<p>Um fornecedor, vários itens e um único código gerado ao salvar.</p>'+form('create-order',
+      '<div class="fw-ready-header"><div class="fw-field"><span>Código da OC</span><strong>Automático ao salvar</strong></div><label class="fw-field">Fornecedor<select name="supplierId" required>'+options()+'</select></label>'+field('Data do pedido','orderedDate','date',day(),'required')+field('Previsão de entrega','expectedDate','date')+'</div><div data-fw-ready-lines>'+readyLine(productReference,quantity)+'</div><button type="button" data-fw-ready-add>+ Adicionar item</button><p data-fw-ready-total role="status"></p>'+field('Observação da OC','notes','text'),'Registrar OC com todos os itens'),'ready-create');
+    updateReadyTotals(d.querySelector('form'));return d;
   }
   function pieceDraft(key) {
-    const row = rowFor(key);
-    if (!row || !row.ready)
-      throw Error("Atualize a cobertura dos pedidos antes de comprar.");
-    const qty = quantity(key);
-    const d = modal(
-      "Comprar peças prontas",
-      `<p><b>${esc(row.name)}</b> · ${br(row.toOrder, 0)} peças ainda sem cobertura.</p>` +
-        form(
-          "create",
-          `<input type="hidden" name="productReference" value="${esc(key)}"><input type="hidden" name="productName" value="${esc(row.name)}">${field("Número da OC", "orderNumber", "text", "", "required")}<label class="fw-field">Fornecedor<select name="supplierId" required>${options()}</select></label><button type="button" data-fw-buy-tool="supplier">+ Fornecedor</button>${field("Quantidade de peças", "quantity", "number", qty, 'min="1" step="1" required')}${field("Preço por peça (R$)", "unitPrice", "number", "", 'min="0" step=".0001" required')}${field("Data do pedido", "orderedDate", "date", day(), "required")}${field("Previsão de entrega", "expectedDate", "date", "")}${field("Observação", "notes", "text", "")}`,
-        ),
-      "ready-create",
-    );
-    d.dataset.productKey = key;
+    const row=rowFor(key);if(!row?.ready)throw Error('Atualize a cobertura dos pedidos antes de comprar.');
+    return newReadyPurchase(key,quantity(key));
   }
   function readyOperation(action, id) {
     const o = state.pieceOrders.find((o) => o.id === id);
@@ -375,7 +372,15 @@ export function createBuyingController(env) {
       const values = Object.fromEntries(new FormData(formEl)),
         action = formEl.dataset.fwBuyForm;
       let result;
-      if (action === "produce") {
+      if(action === 'create-order') {
+        if(!d.savedReadyOrder){
+          const lines=readyOrderLines(readyRawLines(formEl),directReadyProducts());
+          const excess=lines.filter(line=>{const row=rowFor(line.productReference);return row?.ready&&Number(line.quantity)>row.toOrder;});
+          if(excess.length&&!confirm('A quantidade supera a necessidade atual em '+excess.length+' item(ns). Confirmar compra adicional?'))return;
+          d.savedReadyOrder=await rpc('linen_ready_create_order',{p_org:state.org,p_request:d.dataset.request,p_supplier:values.supplierId,p_ordered_date:values.orderedDate||null,p_expected_date:values.expectedDate||null,p_notes:values.notes||null,p_lines:lines});
+        }
+        result=d.savedReadyOrder;
+      } else if (action === "produce") {
         const row = rowFor(values.productReference),
           qty = Number(values.quantity);
         if (!row?.ready || !row.recipe || row.recipe.id !== d.dataset.recipeId)
@@ -456,7 +461,7 @@ export function createBuyingController(env) {
         await reload();
       }
       state.notice =
-        action === "create"
+        action === 'create-order' ? result.order_number+' registrada com '+result.item_count+' item(ns).' : action === "create"
           ? "Pedido de peças registrado."
           : action === "receive"
             ? "Recebimento registrado."
@@ -521,8 +526,16 @@ export function createBuyingController(env) {
     } finally {
       d.dataset.saving = "false";
       buttons.forEach((b) => (b.disabled = false));
+      if(d.savedReadyOrder&&d.isConnected){
+        for(const control of formEl.elements)control.disabled=true;
+        const retry=formEl.querySelector('[type="submit"]');retry.disabled=false;retry.textContent='Atualizar lista da OC registrada';
+        for(const close of d.querySelectorAll('[data-fw-buy-close]'))close.disabled=false;
+      }
     }
   }
+  for(const eventName of ['input','change'])document.addEventListener(eventName,e=>{
+    const formEl=e.target.closest('[data-fw-buy-form="create-order"]');if(formEl)updateReadyTotals(formEl);
+  });
   document.addEventListener("input", (e) => {
     if (!e.target.matches("[data-fw-buy-search]")) return;
     query = e.target.value;
@@ -567,7 +580,7 @@ export function createBuyingController(env) {
       }
       const own =
         b.matches(
-          "[data-fw-buy-close],[data-fw-buy-tool],[data-fw-buy-piece],[data-fw-buy-produce],[data-fw-buy-fabric],[data-fw-buy-orders],[data-fw-buy-os],[data-fw-buy-tracking],[data-fw-buy-return],[data-fw-ready-receive],[data-fw-ready-edit],[data-fw-ready-cancel],[data-fw-ready-rfid],[data-fw-buy-open-po]",
+          "[data-fw-ready-add],[data-fw-ready-remove],[data-fw-buy-close],[data-fw-buy-tool],[data-fw-buy-piece],[data-fw-buy-produce],[data-fw-buy-fabric],[data-fw-buy-orders],[data-fw-buy-os],[data-fw-buy-tracking],[data-fw-buy-return],[data-fw-ready-receive],[data-fw-ready-edit],[data-fw-ready-cancel],[data-fw-ready-rfid],[data-fw-buy-open-po]",
         ) ||
         (b.matches("[data-fw-return]") && state.tab === "buying") ||
         (b.matches('a[href^="#os-cut-"]') && state.tab === "buying") ||
@@ -579,6 +592,13 @@ export function createBuyingController(env) {
       e.preventDefault();
       e.stopImmediatePropagation();
       try {
+        if(b.matches('[data-fw-ready-add]')){
+          const formEl=b.closest('form');if(formEl.querySelectorAll('[data-fw-ready-line]').length>=100)throw Error('Limite de 100 itens por OC.');
+          formEl.querySelector('[data-fw-ready-lines]').insertAdjacentHTML('beforeend',readyLine());updateReadyTotals(formEl);return;
+        }
+        if(b.matches('[data-fw-ready-remove]')){
+          const formEl=b.closest('form');if(formEl.querySelectorAll('[data-fw-ready-line]').length>1)b.closest('[data-fw-ready-line]').remove();updateReadyTotals(formEl);return;
+        }
         if (b.matches("[data-fw-buy-close]")) {
           const d = b.closest("dialog");
           if (d.dataset.saving !== "true") {
