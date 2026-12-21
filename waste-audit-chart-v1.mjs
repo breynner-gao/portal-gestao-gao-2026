@@ -182,10 +182,59 @@ function drawTriageCost(ctx,points,x,left,right,top,bottom,target){
   });
 }
 
+export function wasteGramSeries(points,shown){
+  return shown.map(index=>({index,values:points.map(point=>{
+    const weight=[...point.weights,totalCollected(point.weights),point.triaged][index];
+    return wasteGramsPerTriagedKg(weight,point.totalSorted);
+  })}));
+}
+
+function drawGramsLine(ctx,points,series,x,left,right,top,bottom,showTrend){
+  const max=Math.max(1,...series.flatMap(line=>line.values.filter(Number.isFinite)));
+  const y=value=>bottom-26-value/(max*1.2)*(bottom-top-65);
+  ctx.fillStyle='#192b36';ctx.fillRect(left,top,right-left,bottom-top);
+  ctx.font='600 11px system-ui';ctx.fillStyle='#dcebf4';ctx.textAlign='left';
+  ctx.fillText('Evolução · gramas de resíduo por kg de roupa triada (g/kg)',left+10,top+17);
+  const names=['Indicom','Bioreverse','Coletoras','Lixo GAO'];
+  series.forEach((line,position)=>{
+    ctx.fillStyle=colors[line.index];
+    ctx.fillText(names[line.index]+' · g/kg',left+10+position*170,top+34);
+    ctx.strokeStyle=colors[line.index];ctx.lineWidth=2.5;ctx.setLineDash([]);ctx.beginPath();
+    line.values.forEach((value,index)=>{
+      if(value==null)return;
+      if(index===0||line.values[index-1]==null)ctx.moveTo(x(index),y(value));
+      else ctx.lineTo(x(index),y(value));
+    });ctx.stroke();
+    if(showTrend){
+      const trend=trendFor(points.map((point,index)=>({weights:[line.values[index]],complete:[
+        !point.partial&&line.values[index]!=null&&point.rows.every(row=>row.crm_triage?.[1]!=null)
+        &&(line.index===2?point.complete.every(Boolean):line.index===3?point.triageComplete:point.complete[line.index]),
+      ]})),0);
+      if(trend.length){ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x(trend[0].index),y(trend[0].value));ctx.lineTo(x(trend[1].index),y(trend[1].value));ctx.stroke();ctx.setLineDash([]);}
+    }
+    line.values.forEach((value,index)=>{
+      if(value==null)return;
+      const cx=x(index),cy=y(value);
+      ctx.beginPath();ctx.arc(cx,cy,3.5,0,Math.PI*2);ctx.fillStyle=colors[line.index];ctx.fill();
+      const partial=points[index].partial||points[index].rows.some(row=>row.crm_triage?.[1]==null)
+        ||(line.index===2&&points[index].weights.some(weight=>weight==null));
+      const caption=formatWasteGrams(value)+(partial?' *':'');
+      const labelY=Math.min(bottom-7,Math.max(top+49,cy+(position===0?-9:16)));
+      ctx.textAlign='center';
+      const width=ctx.measureText(caption).width+8;
+      ctx.fillStyle='#192b36';ctx.fillRect(cx-width/2,labelY-11,width,14);
+      ctx.fillStyle=colors[line.index];ctx.fillText(caption,cx,labelY);ctx.textAlign='left';
+    });
+  });
+}
+
 function draw(canvas,points,shown,metric,showTrend,showCost,target){
   const bounds=canvas.getBoundingClientRect();
   if(bounds.width<1) return;
-  const scale=window.devicePixelRatio||1,width=bounds.width,height=showCost?352:246;
+  const gramSeries=wasteGramSeries(points,shown);
+  const showGrams=gramSeries.some(line=>line.values.some(Number.isFinite));
+  const scale=window.devicePixelRatio||1,width=bounds.width,height=(showCost?352:246)+(showGrams?176:0);
+  canvas.style.height=height+'px';
   canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
   const ctx=canvas.getContext('2d');
   ctx.scale(scale,scale);
@@ -234,6 +283,7 @@ function draw(canvas,points,shown,metric,showTrend,showCost,target){
   });
   ctx.setLineDash([]);
   if(showCost) drawTriageCost(ctx,points,x,left,width-right,236,346,target);
+  if(showGrams)drawGramsLine(ctx,points,gramSeries,x,left,width-right,showCost?362:252,height-6,showTrend);
   ctx.font='600 11px system-ui';
   ctx.textAlign='center';
   for (const [index,point] of plotted.entries()) {
@@ -300,6 +350,7 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
       return {...point,selection,triageCost,hospitalGrams:level==='month'?hospitalWasteGrams(triageCost.hospital):null};
     });
     const showCost=points.some(point=>point.triageCost.perKg!=null);
+    get('note').textContent+=' Faixa g/kg: linhas por período na mesma seleção; lacunas não viram zero. A opção de tendência adiciona o ajuste tracejado dos períodos completos.';
     get('note').textContent+=showCost?' Linha tracejada na faixa de custo: meta de '+formatWasteCostCents(target)+'.':
       ' Sem base de custo por kg triado no recorte.';
     if(level==='month')get('note').textContent+=' Resíduo hospitalar por kg de roupa hospitalar triada (g/kg): '+(points.some(point=>point.hospitalGrams!=null)?'consulte cada mês.':'dado indisponível.');
