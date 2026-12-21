@@ -27,6 +27,22 @@ const formatKg=value=>value==null?'Sem registro':money.format(value/100)+' kg';
 export const formatBarLabel=(weight,base)=>weight==null?'—':base>0?percent.format(weight/base):formatKg(weight);
 const formatDetail=(weight,base)=>formatKg(weight)+(weight!=null&&base>0?' ('+formatBarLabel(weight,base)+')':'');
 
+export function wasteGramsPerTriagedKg(weight,sorted){
+  return Number.isFinite(weight)&&weight>=0&&Number.isFinite(sorted)&&sorted>0?1000*weight/sorted:null;
+}
+export const formatWasteGrams=value=>Number.isFinite(value)?money.format(value)+' g/kg':'Sem base CRM';
+
+export function wasteIndicatorRows(points){
+  return points.map(point=>({
+    label:point.label+(point.partial?' *':''),
+    collected:formatWasteGrams(wasteGramsPerTriagedKg(totalCollected(point.weights),point.totalSorted)),
+    gao:formatWasteGrams(wasteGramsPerTriagedKg(point.triaged,point.totalSorted)),
+    cost:formatWasteCostBRL(point.triageCost.perKg),
+    coverage:point.partial||point.rows.some(row=>row.crm_triage?.[1]==null)||point.weights.some(value=>value==null)
+      ?'Base parcial / conferir cobertura':'Base do período',
+  }));
+}
+
 function periodLabel(key,level){
   if(level==='month') return shortMonth.format(asDate(key+'-01'));
   if(level==='week') return key.replace(/^(\d{4})-S(\d+)$/,'S$2/$1');
@@ -179,7 +195,7 @@ function draw(canvas,points,shown,metric,showTrend,showCost,target){
   const plotted=points.map(point=>{
     const weights=[...point.weights,totalCollected(point.weights),point.triaged];
     return {...point,
-      weights:weights.map(value=>metric==='percent'?(value!=null&&point.totalSorted>0?value/point.totalSorted:null):value),
+      weights:weights.map(value=>metric==='grams'?wasteGramsPerTriagedKg(value,point.totalSorted):metric==='percent'?(value!=null&&point.totalSorted>0?value/point.totalSorted:null):value),
       complete:[...point.weights.map(value=>value!==null),point.weights.every(value=>value!==null),point.triageComplete],
     };
   });
@@ -196,7 +212,7 @@ function draw(canvas,points,shown,metric,showTrend,showCost,target){
   for(let step=0;step<=4;step++){
     const value=ceiling*step/4,row=y(value);
     ctx.strokeStyle='#344255';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(left,row);ctx.lineTo(width-right,row);ctx.stroke();
-    ctx.fillStyle='#b1c1d4';ctx.fillText(metric==='percent'?percent.format(value):money.format(value/100),left-7,row+4);
+    ctx.fillStyle='#b1c1d4';ctx.fillText(metric==='percent'?percent.format(value):money.format(metric==='grams'?value:value/100),left-7,row+4);
   }
   const bar=Math.min(48,span*.27);
   const barCenter=(index,position)=>x(index)+(position-(shown.length-1)/2)*1.25*bar;
@@ -224,7 +240,7 @@ function draw(canvas,points,shown,metric,showTrend,showCost,target){
     shown.forEach((series,position)=>{
       const value=point.weights[series];
       if (value==null) return;
-      const caption=metric==='percent'?percent.format(value):money.format(value/100);
+      const caption=metric==='percent'?percent.format(value):money.format(metric==='grams'?value:value/100);
       const room=span/shown.length-6;
       if(ctx.measureText(caption).width<=room){
         ctx.fillStyle=colors[series];
@@ -247,11 +263,12 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
   root.innerHTML=`<div class="wa-chart-head"><div><h3>Pesos de resíduos e custo por kg triado</h3><p class="waste-sub" data-wa-chart-path></p></div>
     <div class="waste-audit-mode">
       <label>Comparar <select data-wa-chart-compare><option value="total">Coletoras × GAO</option><option value="company">Indicom × Bioreverse</option></select></label>
-      <label>Unidade <select data-wa-chart-unit><option value="kg">Peso (kg)</option><option value="percent">% da roupa triada</option></select></label>
+      <label>Unidade <select data-wa-chart-unit><option value="kg">Peso (kg)</option><option value="grams">Gramas por kg de roupa (g/kg)</option><option value="percent">% da roupa triada</option></select></label>
     </div></div>
     <div class="wa-chart-legend"><span>Indicom</span><span>Bioreverse</span><span class="wa-chart-total">Total das coletoras</span><span class="wa-chart-triage">Lixo GAO</span></div>
     <p class="waste-sub" data-wa-chart-note></p>
     <div data-wa-chart-content></div>
+    <div style="overflow-x:auto" data-wa-chart-indicators></div>
     <details><summary>Fontes, tendência e projeção</summary>
       <label>Fonte <select data-wa-chart-source></select></label>
       <label><input type="checkbox" data-wa-chart-trend> Mostrar tendência dos períodos completos</label>
@@ -273,6 +290,7 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
     root.querySelectorAll('.wa-chart-legend span').forEach((label,index)=>{label.hidden=!shown.includes(index);});
     get('note').textContent=sources[source].label+' · '+(metric==='kg'
       ?'Barras em kg · * período parcial. Clique no período para detalhar.'
+      :metric==='grams'?'g/kg = kg de resíduo × 1.000 ÷ kg de roupa triada no CRM do mesmo período. * período parcial.'
       :'% = peso do resíduo ÷ roupa triada no CRM. Sem base no CRM, a barra não é exibida. * período parcial.');
     const level=week!=='all'?'day':month!=='all'||viewMode==='weekly'?'week':'month';
     const view=(source==='pdf'?documented:scoped).filter(row=>!triageOnly||row.v[0]!=null);
@@ -313,7 +331,7 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
       for(const point of points){
         const summary=triageOnly?point.label+' · Triagem GAO: '+formatDetail(point.triaged,point.totalSorted):point.label+' · '+companies.map((name,i)=>name+': '+formatDetail(point.weights[i],point.totalSorted)).join(' · ')+' · Total das coletoras: '+formatDetail(totalCollected(point.weights),point.totalSorted)+(point.weights.filter(value=>value!==null).length===1?' (uma coletora com dados)':'')+' · Lixo triado: '+formatDetail(point.triaged,point.totalSorted)+(point.partial?' · período parcial':'');
         const triageCost=point.triageCost.perKg;
-        const caption=summary+' · Custo por kg triado: '+formatWasteCostCents(triageCost)+
+        const caption=summary+' · Coletoras: '+formatWasteGrams(wasteGramsPerTriagedKg(totalCollected(point.weights),point.totalSorted))+' · Lixo GAO: '+formatWasteGrams(wasteGramsPerTriagedKg(point.triaged,point.totalSorted))+' · Custo por kg triado: '+formatWasteCostBRL(triageCost)+' ('+formatWasteCostCents(triageCost)+')'+
           (point.triageCost.missing?.length||point.triageCost.dayLimit?' · parcial':'')+
           (level==='month'?' · Resíduo hospitalar: '+(point.hospitalGrams==null?'dado indisponível':point.hospitalGrams.toLocaleString('pt-BR',{maximumFractionDigits:2})+' g/kg de roupa hospitalar triada'):'');
         const action=button('',()=>inspect(point,level,source,point.selection));
@@ -336,6 +354,23 @@ export function mountWasteChart(root,records,annual,navigate,inspect,readTriageC
       const current=new ResizeObserver(()=>{if(!root.isConnected){current.disconnect();return;}draw(canvas,points,shown,metric,showTrend,showCost,target);});
       observer=current;current.observe(plot);
     }
+    const indicators=get('indicators');
+    indicators.replaceChildren();
+    const indicatorTable=document.createElement('table');
+    indicatorTable.style.width='100%';
+    const tableCaption=document.createElement('caption');
+    tableCaption.textContent='Gramas de resíduo e custo por kg de roupa triada · mesma seleção do gráfico';
+    indicatorTable.append(tableCaption);
+    const head=indicatorTable.createTHead().insertRow();
+    for(const label of ['Período','Coletoras · g/kg','Lixo GAO · g/kg','Custo · R$/kg','Cobertura']){
+      const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);
+    }
+    const body=indicatorTable.createTBody();
+    for(const row of wasteIndicatorRows(points)){
+      const tr=body.insertRow();
+      for(const value of [row.label,row.collected,row.gao,row.cost,row.coverage])tr.insertCell().textContent=value;
+    }
+    indicators.append(indicatorTable);
     const forecast=get('forecast'),estimate=forecastFor(records,source,level);
     forecast.replaceChildren();
     if(triageOnly) return;
