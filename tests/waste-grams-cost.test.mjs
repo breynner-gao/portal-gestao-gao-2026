@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {wasteGramsPerTriagedKg,wasteIndicatorRows} from '../waste-audit-chart-v1.mjs';
+import {wasteGramsPerTriagedKg,wasteIndicatorRows,wasteGramSeries} from '../waste-audit-chart-v1.mjs';
 
 test('kg de resíduo e kg de roupa na escala centesimal conservam a razão em g/kg',()=>{
   assert.equal(wasteGramsPerTriagedKg(250000,10000000),25);
@@ -27,4 +27,18 @@ test('não apresenta falta de base como zero e identifica a coletora ausente',()
   assert.equal(row.gao,'Sem base CRM');
   assert.equal(row.cost,'Sem base');
   assert.equal(row.coverage,'Base parcial / conferir cobertura');
+});
+
+test('linhas de g/kg seguem a comparação, preservam lacunas e não somam GAO às coletoras',()=>{
+  const points=[
+    {weights:[150000,100000],triaged:240000,totalSorted:10000000},
+    {weights:[200000,null],triaged:180000,totalSorted:null},
+    {weights:[0,100000],triaged:90000,totalSorted:5000000},
+  ];
+  assert.deepEqual(wasteGramSeries(points,[2,3]),[
+    {index:2,values:[25,null,20]}, {index:3,values:[24,null,18]},
+  ]);
+  assert.deepEqual(wasteGramSeries(points,[0,1]),[
+    {index:0,values:[15,null,0]}, {index:1,values:[10,null,20]},
+  ]);
 });
