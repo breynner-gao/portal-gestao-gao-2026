@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
 const shiftMap={MANHA:'MANHA',TARDE:'TARDE',NOITE:'NOITE',MORNING:'MANHA',AFTERNOON:'TARDE',NIGHT:'NOITE'};

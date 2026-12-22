@@ -1,7 +1,7 @@
 (()=>{
  const ROUTE='/quimicos/inventario', KEY='gao.chemicals.inventory.v74', MASTER='gao.chemicals.master.v78'; let last='';
  const fmt=n=>Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:3});
- async function data(){return fetch('/assets/chemicals-history-v71.json?v=83').then(r=>r.json())}
+ async function data(){return fetch('/homolog-chemical-history?v=83').then(r=>r.json())}
  function load(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}}
  function master(){try{return JSON.parse(localStorage.getItem(MASTER)||'{}')}catch{return {}}}
  function save(v){localStorage.setItem(KEY,JSON.stringify(v))}

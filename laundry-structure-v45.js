@@ -1,5 +1,5 @@
-const SB_URL='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const SB_KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB_URL='https://aotvwmuddqkqrvadngsn.supabase.co';
+const SB_KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 function authToken(){for(const k of Object.keys(localStorage)){if(k.startsWith('sb-')&&k.endsWith('-auth-token'))try{const x=JSON.parse(localStorage.getItem(k)||'null');const t=x?.access_token??x?.currentSession?.access_token??x?.session?.access_token;if(t)return t}catch{}}return ''}
 async function api(table,query='',opts={}){const t=authToken();const r=await fetch(`${SB_URL}/rest/v1/${table}${query?`?${query}`:''}`,{method:opts.method||'GET',headers:{apikey:SB_KEY,Authorization:`Bearer ${t}`,'Content-Type':'application/json',Prefer:opts.prefer||'return=representation'},body:opts.body?JSON.stringify(opts.body):undefined});if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.message||`Erro ${r.status}`)}if(r.status===204)return null;return r.json().catch(()=>null)}
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));

@@ -1,6 +1,6 @@
 
-const U='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const K='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const U='https://aotvwmuddqkqrvadngsn.supabase.co';
+const K='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 function token(){for(const k of Object.keys(localStorage)){if(!k.startsWith('sb-')||!k.endsWith('-auth-token'))continue;try{const x=JSON.parse(localStorage.getItem(k)||'null'),t=x?.access_token??x?.currentSession?.access_token??x?.session?.access_token;if(t)return t}catch{}}return null}
 async function call(body){const t=token();if(!t)throw Error('Sessão não encontrada.');const r=await fetch(`${U}/functions/v1/admin-users`,{method:'POST',headers:{apikey:K,Authorization:`Bearer ${t}`,'Content-Type':'application/json'},body:JSON.stringify(body)});let d=null;try{d=await r.json()}catch{}if(!r.ok||d?.success===false)throw Error(d?.error||d?.message||`Não foi possível excluir o usuário.`);return d}
 async function users(){const d=await call({action:'list'});return Array.isArray(d?.users)?d.users:Array.isArray(d)?d:[]}

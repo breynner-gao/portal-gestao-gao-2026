@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const ANON_KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+const ANON_KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase().replace(/\s+/g,' ');
 const weekday=d=>['sun','mon','tue','wed','thu','fri','sat'][new Date(d+'T12:00:00').getDay()];

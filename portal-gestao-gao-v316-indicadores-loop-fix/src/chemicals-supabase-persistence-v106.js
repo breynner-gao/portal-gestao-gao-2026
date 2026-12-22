@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const API='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+const API='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const LEGACY_RELAVE='gao.chemicals.relave.v118';
 const RELAVE='gao.chemicals.relave.v122';
 const WASTE='gao.chemicals.waste.v1';

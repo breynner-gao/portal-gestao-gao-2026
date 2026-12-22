@@ -1,5 +1,5 @@
 (()=>{
-const ROUTE='/rouparia',SB='https://fquzuxdqvhecijjuxbmg.supabase.co',KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const ROUTE='/rouparia',SB='https://aotvwmuddqkqrvadngsn.supabase.co',KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const $=(s,r=document)=>r.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const iso=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`},today=()=>iso(new Date()),fmt=d=>new Date(d+'T12:00:00').toLocaleDateString('pt-BR');
 const route=()=>location.pathname===ROUTE||location.pathname===ROUTE+'/';

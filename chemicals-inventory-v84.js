@@ -1,7 +1,7 @@
 (()=>{
  const ROUTE='/quimicos/inventario', KEY='gao.chemicals.inventory.v74', MASTER='gao.chemicals.master.v78';let last='';
  const fmt=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:3});const norm=s=>String(s||'').trim().toUpperCase();
- const data=()=>fetch('/assets/chemicals-history-v71.json?v=84').then(r=>r.json());const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};const master=()=>{try{return JSON.parse(localStorage.getItem(MASTER)||'{}')}catch{return {}}};const save=v=>localStorage.setItem(KEY,JSON.stringify(v));
+ const data=()=>fetch('/homolog-chemical-history?v=84').then(r=>r.json());const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};const master=()=>{try{return JSON.parse(localStorage.getItem(MASTER)||'{}')}catch{return {}}};const save=v=>localStorage.setItem(KEY,JSON.stringify(v));
  function resolve(a,M){return window.GAO_CHEM_V84?.resolve(a,M)||((M.principles||[]).find(p=>norm(p.code)===norm(a)||norm(p.name)===norm(a))?.name)||null}
  function aggregate(d,M){const out={};for(const [a,v] of Object.entries(d.avgWeeklyLiters||{})){const p=resolve(a,M);if(p)out[p]=(out[p]||0)+Number(v||0)}return out}
  function offers(p,M){return (M.offers||[]).filter(o=>norm(o.principle)===norm(p))}function label(o){return `${o.commercialName||o.product||'-'} — ${o.supplier||'-'}${Number(o.pack)>0?' — '+fmt(o.pack)+' L':''}`}

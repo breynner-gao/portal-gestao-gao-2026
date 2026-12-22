@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co',KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co',KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const token=()=>{for(const k of Object.keys(localStorage))if(k.includes('auth-token'))try{const x=JSON.parse(localStorage.getItem(k)||'null');const t=x?.access_token||x?.currentSession?.access_token||x?.session?.access_token;if(t)return t}catch{}return''};
 async function api(path,opt={}){const t=token();if(!t)throw Error('Sessão expirada. Saia e entre novamente.');const r=await fetch(`${SB}/rest/v1/${path}`,{...opt,headers:{apikey:KEY,Authorization:`Bearer ${t}`,'Content-Type':'application/json',Prefer:'return=representation',...(opt.headers||{})}});const tx=await r.text();if(!r.ok)throw Error(tx||`HTTP ${r.status}`);return tx?JSON.parse(tx):[]}

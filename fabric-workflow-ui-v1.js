@@ -12,8 +12,8 @@ import {createBuyingController} from '/linen-buying-controller-v1.mjs?v=14';
 import { fabricCatalogVariantKey, fabricInvoiceAliasKey, summarizeFabricPurchaseOrder, groupPendingFabricLotsByInvoice, latestFabricConsumptionByVariant, fabricCostReferenceLabel, normalizeFabricNumber, serviceOrderDueDate } from '/fabric-workflow-rules-v1.mjs?v=3'; import {sameFabricStandard,groupFabricStandards,purchaseReferenceChoices} from '/fabric-standard-rules-v1.mjs?v=2';
 (() => {
 'use strict';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+const KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const n=normalizeFabricNumber;
 const br=(v,d=2)=>n(v).toLocaleString('pt-BR',{maximumFractionDigits:d});

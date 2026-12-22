@@ -1,8 +1,8 @@
 import { reportCss } from './relave-daily-report-v1.mjs?v=8';
 import { openReport } from './relave-report-export-v1.mjs?v=2';
 
-const database = 'https://fquzuxdqvhecijjuxbmg.supabase.co/rest/v1/';
-const apiKey = 'sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const database = 'https://aotvwmuddqkqrvadngsn.supabase.co/rest/v1/';
+const apiKey = 'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const weeksInReport = 8;
 const monthsInReport = 6;
 const forecastMonths = 3;

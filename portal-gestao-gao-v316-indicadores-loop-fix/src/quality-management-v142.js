@@ -1,5 +1,5 @@
 (()=>{'use strict';
-const ROUTE='/#qualidade',LEGACY_ROUTE='/qualidade',SB='https://fquzuxdqvhecijjuxbmg.supabase.co',KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const ROUTE='/#qualidade',LEGACY_ROUTE='/qualidade',SB='https://aotvwmuddqkqrvadngsn.supabase.co',KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const today=()=>new Date().toISOString().slice(0,10), br=n=>Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 let state={tab:'routine',date:today(),clients:[],tasks:[],deviations:[],inspections:[],occurrences:[],plans:[],financial:[],templates:[],ready:false,error:''};

@@ -1,7 +1,7 @@
 (()=>{ 
-  const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-  const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZxdXp1eGRxdmhlY2lqanV4Ym1nIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk1ODg3NDEsImV4cCI6MjEwNTE2NDc0MX0.rE9sASn0lrz1bAqb_qC_BeCjAUkt182xlyMtciqpPGk';
-  const STORAGE='sb-fquzuxdqvhecijjuxbmg-auth-token';
+  const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+  const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFvdHZ3bXVkZHFrcXJ2YWRuZ3NuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4NzAwMzQsImV4cCI6MjExMzQ0NjAzNH0.thcN-iVQrJVr3VBmxYHt-Zg9Gr9F917ipa2_MgE6tFQ';
+  const STORAGE='sb-aotvwmuddqkqrvadngsn-auth-token';
   let resolveReady;
   let booted=false;
   let refreshPromise=null;

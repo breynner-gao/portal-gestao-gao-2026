@@ -1,8 +1,8 @@
 (() => {
   const source = document.getElementById('sgq-operational-review-data');
   const pages = source ? JSON.parse(source.textContent) : null;
-  const endpoint = 'https://fquzuxdqvhecijjuxbmg.supabase.co/functions/v1/operational-review';
-  const apikey = 'sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+  const endpoint = 'https://aotvwmuddqkqrvadngsn.supabase.co/functions/v1/operational-review';
+  const apikey = 'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 
   const loadSnapshot = async (module, token) => {
     const response = await fetch(endpoint, {

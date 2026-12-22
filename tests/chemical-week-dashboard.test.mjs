@@ -14,7 +14,7 @@ const input = (consumption_liters, calculated_cost, price_per_liter) => ({
 test('converte histórico de mL e usa o lançamento ISO para semanas duplicadas', () => {
   const [historical,recent] = weeklyRows(
     [{week:17,period:'19/04 a 25/04',products:{A:2300,B:500},costTotal:0,crm:90}],
-    [entry(45,'ISO',107.472,[input(10,20),input(2,0,3),input(0,null)]),
+    [entry(45,'ISO',107472,[input(10,20),input(2,0,3),input(0,null)]),
       entry(45,'LEGACY',100,[input(1,2)])]
   );
   assert.equal(historical.liters,2.8);
@@ -22,7 +22,7 @@ test('converte histórico de mL e usa o lançamento ISO para semanas duplicadas'
   assert.equal(recent.liters,12);
   assert.equal(recent.cost,26);
   assert.equal(recent.weight,107472);
-  assert.equal(recent.sourceTonnes,107.472);
+  assert.equal(recent.sourceTonnes,null);
 });
 
 test('valor em falta não vira zero e o custo/kg pondera somente semanas comparáveis', () => {
@@ -30,7 +30,7 @@ test('valor em falta não vira zero e o custo/kg pondera somente semanas compar�
     entry(45,'ISO',100,[input(5,12),input(4,null)]),
     entry(46,'ISO',200,[input(2,100)]),
     entry(47,'ISO',100,[input(3,300)]),
-    entry(48,'ISO',104.975,[input(4,900)])
+    entry(48,'ISO',104975,[input(4,900)])
   ]);
   assert.equal(rows[0].cost,null);
   const total = summary(rows);
@@ -56,7 +56,7 @@ test('a receita usa seus apontamentos ISO e separa litros, massa e custo químic
 
 test('mês considera o encerramento de cada semana inteira, sem repartir seu custo', () => {
   const rows = weeklyRows([],[
-    {...entry(44,'ISO',103.106,[input(5,12)]),sunday:'2026-10-26',saturday:'2026-11-01'},
+    {...entry(44,'ISO',103106,[input(5,12)]),sunday:'2026-10-26',saturday:'2026-11-01'},
     {...entry(45,'ISO',107472,[input(4,15)])}
   ]);
   const [november] = monthRows(rows);
@@ -78,3 +78,5 @@ test('detalhamento diário mantém sete dias e não reparte saldo semanal', () =
   assert.equal(days[6].key,'2026-11-08');
   assert.equal(summary(dayRows(week,[])).liters,null);
 });
+
+test('lê kg canônicos sem converter novamente na tela e aceita a S49 confirmada',()=>{const rows=weeklyRows([],[entry(45,'ISO',107.472,[input(1,2)]),entry(49,'ISO',94112,[input(1,2)])]);assert.equal(rows[0].weight,107.472);assert.equal(rows[0].sourceTonnes,null);assert.equal(rows[1].weight,94112);assert.equal(rows[1].weightPending,null);});

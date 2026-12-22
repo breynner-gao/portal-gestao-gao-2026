@@ -16,7 +16,7 @@ const nextMonth = (month,step) => {
 };
 const label = month => month ? month.slice(5)+'/'+month.slice(0,4) : '—';
 const carriers=['indcom','bioreverse'];
-const post = 'https://portal-sgq-gao.pages.dev/quimicos#residuos';
+const post = 'https://homolog-fase1-base.portal-sgq-gao.pages.dev/quimicos#residuos';
 
 const isIsoDay = value => {
   if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;

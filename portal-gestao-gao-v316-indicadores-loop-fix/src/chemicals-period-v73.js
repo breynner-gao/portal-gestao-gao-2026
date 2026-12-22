@@ -1,5 +1,5 @@
 (()=>{
- const DATA_URL='/assets/chemicals-history-v71.json?v=73'; let DATA=null,last='';
+ const DATA_URL='/homolog-chemical-history?v=73'; let DATA=null,last='';
  const fmt=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:2});
  const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
  async function data(){if(DATA)return DATA;DATA=await fetch(DATA_URL).then(r=>r.json());return DATA}

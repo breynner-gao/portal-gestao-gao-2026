@@ -1,6 +1,6 @@
 (()=>{
-  const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-  const KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+  const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+  const KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
   const token=()=>{for(const k of Object.keys(localStorage)){if(k.startsWith('sb-')&&k.endsWith('-auth-token')){try{const x=JSON.parse(localStorage.getItem(k)||'null');const t=x?.access_token||x?.currentSession?.access_token||x?.session?.access_token;if(t)return t}catch{}}}return''};
   const headers=()=>({apikey:KEY,Authorization:`Bearer ${token()||KEY}`});
   const get=async(path)=>{const r=await fetch(`${SB}/rest/v1/${path}`,{headers:headers()});if(!r.ok)throw Error(await r.text());return r.json()};

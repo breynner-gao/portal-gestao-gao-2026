@@ -1,7 +1,7 @@
 (()=>{
   'use strict';
-  const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-  const API='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+  const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+  const API='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
   let initialized=false, loading=false, failed=false, orgId='', products=[], userId='';
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const n=v=>Number(String(v??'').replace(',','.'))||0;

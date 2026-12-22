@@ -9,8 +9,8 @@ const DATA = '/assets/linen-rfid-report-2026-10-13.json';
 const FACTION_DATA = '/assets/linen-production-pending-2026-10-13.json';
 
 const HISTORY_KEY = 'gao-linen-history-v1';
-const SUPABASE_URL = 'https://fquzuxdqvhecijjuxbmg.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SUPABASE_URL = 'https://aotvwmuddqkqrvadngsn.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const LINEN_SNAPSHOT_TABLE = 'linen_rfid_snapshots';
 const CURRENT_KEY = 'gao-linen-current-v1';
 const route = () => {

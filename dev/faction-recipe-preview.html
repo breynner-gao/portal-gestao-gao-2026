@@ -1,7 +1,8 @@
+<script src="/homologation-guard.js"></script>
 <!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'">
-<title>SGQ · Ficha técnica no envio à facção · Prévia local</title>
+<title>HOMOLOGAÇÃO · SGQ · Ficha técnica no envio à facção · Prévia local</title>
 <style>body{margin:0;background:#edf4fa;color:#123652;font:16px system-ui}main{max-width:840px;margin:40px auto;padding:24px;background:white;border:1px solid #c4d7e6;border-radius:16px}button{font:inherit;cursor:pointer;padding:10px 14px;border:1px solid #a8c5d9;border-radius:8px;background:#e7f3fb;color:#123652}button:disabled{opacity:.6;cursor:default}input,select{font:inherit;padding:9px;border:1px solid #a8c5d9;border-radius:6px}dialog{background:#fff;color:#123652}header{padding:14px}h2{font-size:1.25rem}p[role=status]{padding:0 18px;color:#17533e}#test-log{white-space:pre-wrap;overflow-wrap:anywhere}small{line-height:1.5}</style>
 <main><h1>Ficha técnica no envio à facção</h1><p>Prévia local com dados fictícios. Não envia pedidos nem altera o banco do Portal.</p>
 <p>Abra o pedido, escolha uma referência pendente e cadastre sua ficha sem perder o preenchimento.</p>
@@ -28,7 +29,7 @@ document.querySelector('#fail-send').onclick=()=>{failSend=true;log('Próximo en
 document.querySelector('#lost-send').onclick=()=>{lostSend=true;log('Resposta do próximo envio será perdida; nova tentativa deve reutilizar o registro.');};
 document.querySelector('#change-map').onclick=()=>{window.GAO_FACTION_MAP_DEMAND={...window.GAO_FACTION_MAP_DEMAND,asOf:'2026-12-16'};log('Posição alterada.');};
 window.fetch=async(url,options={})=>{
- const u=new URL(url,location.href);if(u.hostname!=='fquzuxdqvhecijjuxbmg.supabase.co')throw Error('Somente banco fictício nesta prévia.');
+ const u=new URL(url,location.href);if(u.hostname!=='aotvwmuddqkqrvadngsn.supabase.co')throw Error('Somente banco fictício nesta prévia.');
  const table=u.pathname.split('/').pop(),body=options.body?JSON.parse(options.body):null;
  let result=[];
  if(table==='memberships')result=[{organization_id:'test-org',organizations:{active:true,kind:'gao'}}];

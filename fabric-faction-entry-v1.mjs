@@ -1,6 +1,6 @@
 import {mountFactionPortal} from './fabric-faction-portal-v1.mjs?v=6';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+const KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const host=document.getElementById('faction-orders');
 async function rpc(name,args){
  const session=window.GAO_AUTH_SESSION;

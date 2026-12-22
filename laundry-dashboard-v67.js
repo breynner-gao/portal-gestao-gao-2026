@@ -1,6 +1,6 @@
 (()=>{
 const ROUTE='/rouparia';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co',KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co',KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const iso=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`};
 const today=()=>iso(new Date()); const fmt=d=>new Date(d+'T12:00:00').toLocaleDateString('pt-BR');
 function route(){return location.pathname===ROUTE||location.pathname===ROUTE+'/'}
