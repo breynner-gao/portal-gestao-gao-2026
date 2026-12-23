@@ -32,7 +32,8 @@ BEGIN
  BEGIN UPDATE public.laundry_delivery_items SET delivered_quantity=delivered_quantity WHERE delivery_id=chosen;RAISE EXCEPTION 'Closed quantities could be changed or fixture has no items';EXCEPTION WHEN check_violation THEN NULL;END;
  SELECT id INTO chosen FROM lifecycle_case ORDER BY id OFFSET 1 LIMIT 1;
  UPDATE public.laundry_deliveries SET status='EM_ATENDIMENTO',started_at=(service_date+time '23:50') AT TIME ZONE 'America/Sao_Paulo' WHERE id=chosen;
- UPDATE public.laundry_deliveries SET status='CONCLUIDO',completed_at=(service_date+time '23:55') AT TIME ZONE 'America/Sao_Paulo',receiver_name='Teste transacional' WHERE id=chosen AND status='EM_ATENDIMENTO';
+ BEGIN UPDATE public.laundry_deliveries SET status='CONCLUIDO',completed_at=(service_date+time '23:55') AT TIME ZONE 'America/Sao_Paulo',receiver_name='Teste transacional' WHERE id=chosen AND status='EM_ATENDIMENTO';RAISE EXCEPTION 'Blank signature accepted';EXCEPTION WHEN check_violation THEN NULL;END;
+ UPDATE public.laundry_deliveries SET status='CONCLUIDO',signature_data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',completed_at=(service_date+time '23:55') AT TIME ZONE 'America/Sao_Paulo',receiver_name='Teste transacional' WHERE id=chosen AND status='EM_ATENDIMENTO';
  IF NOT FOUND THEN RAISE EXCEPTION 'Late route could not be completed';END IF;
  UPDATE public.laundry_deliveries SET status='EM_ATENDIMENTO',started_at=now() WHERE id=(SELECT max(id::text)::uuid FROM lifecycle_case);
  IF NOT FOUND THEN RAISE EXCEPTION 'Running route fixture not updated';END IF;
