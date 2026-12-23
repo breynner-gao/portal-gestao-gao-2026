@@ -164,6 +164,8 @@ async function read(path, body) {
   return response.json();
 }
 
+export async function loadChemicalWeeks(){const [archive,rows]=await Promise.all([readArchive(),readWeeks()]);return weeklyRows(archive,rows);}
+
 async function readWeeks() {
   const query = new URLSearchParams({
     select:'id,week_year,week_number,calendar_basis,sunday,saturday,organizations!inner(kind,active),chemical_week_metrics(kg_crm),chemical_consumptions(equipment,consumption_liters,price_per_liter,calculated_cost,chemical_products(name))',

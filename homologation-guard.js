@@ -1,10 +1,12 @@
 /* Exclusivo da prévia isolada. Não integrar à produção. */
 (() => {
   'use strict';
+  window.GAO_HOMOLOG_AUTHENTICATED=false;
   const target = 'aotvwmuddqkqrvadngsn.supabase.co';
   Object.defineProperty(window, 'GAO_HOMOLOGATION', {value: Object.freeze({enabled:true, externalIntegrations:false, automaticJobs:false}), configurable:false});
   const style = document.createElement('style');
   style.textContent = '#gao-homologation-banner{position:fixed!important;inset:0 0 auto!important;z-index:2147483647!important;min-height:36px!important;padding:8px 12px!important;text-align:center!important;background:#ffd86a!important;color:#352800!important;font:800 14px/20px Segoe UI,Arial,sans-serif!important;letter-spacing:.06em!important;box-shadow:0 2px 8px #0004!important}html{scroll-padding-top:48px!important}body{padding-top:36px!important}.gao-mobile-menu-toggle{transform:translateY(36px)!important}.gao-auth-gate{top:36px!important}.gao-shell .gao-sidebar{padding-top:54px!important}';
+  style.textContent+='body:not([data-gao-authorized])>:not(#gao-homologation-banner):not(#gao-supabase-auth-gate):not(script):not(style):not(link){display:none!important}';
   document.head.append(style);
   const show = () => {
     if (!document.body || document.getElementById('gao-homologation-banner')) return;
@@ -17,6 +19,8 @@
   const originalFetch = window.fetch.bind(window);
   window.fetch = function(input,init) {
     const url = new URL(typeof input==='string'||input instanceof URL?input:input.url,location.href);
+    const loginRequest=url.hostname===target && (/^\/auth\/v1\/(token|user|logout)([/?]|$)/.test(url.pathname)||url.pathname==='/functions/v1/portal-login');
+    if(!window.GAO_HOMOLOG_AUTHENTICATED&&!loginRequest)return Promise.reject(new Error('Entre na homologação antes de consultar dados.'));
     if(url.origin===location.origin && url.pathname==='/homolog-chemical-history') {
       return (async()=>{
         const session=window.GAO_AUTH_SESSION || await window.GAO_AUTH_READY;
