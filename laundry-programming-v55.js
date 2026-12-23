@@ -28,7 +28,7 @@ function applyFilter(){
 }
 async function loadRelations(){
   const [clients,units,sectors,schedules,scheduleItems,products]=await Promise.all([
-    rest('laundry_clients','id,code,name,active'),rest('laundry_units','id,client_id,name,active'),rest('laundry_sectors','id,unit_id,name,active'),rest('laundry_delivery_schedules','id,sector_id,active,weekday,shift,scheduled_time,window_end','weekday.asc'),rest('laundry_delivery_schedule_items','id,schedule_id,product_id,quantity','id.asc'),rest('laundry_products','id,code,name,category,active','name.asc')
+    rest('laundry_clients','id,code,name,active'),rest('laundry_units','id,client_id,name,active'),rest('laundry_sectors','id,unit_id,name,active'),rest('laundry_delivery_schedules','id,sector_id,active,weekday,shift,scheduled_time,window_end,timing_pending','weekday.asc'),rest('laundry_delivery_schedule_items','id,schedule_id,product_id,quantity','id.asc'),rest('laundry_products','id,code,name,category,active','name.asc')
   ]);
   const unitClient=new Map(units.map(u=>[u.id,u.client_id]));const sectorClient=new Map(sectors.map(s=>[s.id,unitClient.get(s.unit_id)||'']));
   scheduleClient=new Map(schedules.map(s=>[s.id,sectorClient.get(s.sector_id)||'']));
@@ -66,7 +66,7 @@ function renderScheduleList(host){
   const itemsBySchedule=new Map();
   (relationData.scheduleItems||[]).forEach(item=>{if(!itemsBySchedule.has(item.schedule_id))itemsBySchedule.set(item.schedule_id,[]);itemsBySchedule.get(item.schedule_id).push(item)});
   const rows=(relationData.schedules||[]).filter(s=>scheduleClient.get(s.id)===selectedClient&&s.active!==false);
-  const day=['','Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+  const day=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
   const html=rows.map(s=>{
     const sec=sectorMap.get(s.sector_id);
     const items=itemsBySchedule.get(s.id)||[];
@@ -74,7 +74,7 @@ function renderScheduleList(host){
     const pieces=items.length?items.map(i=>{const p=productMap.get(i.product_id);return '<span><strong>'+clean(p?.name||p?.code||'Peça não identificada')+'</strong> '+clean(Number(i.quantity||0).toLocaleString('pt-BR'))+' un.</span>'}).join('<br>'):'<span>Sem peças cadastradas</span>';
     const time=String(s.scheduled_time||'').slice(0,5);
     const end=String(s.window_end||'').slice(0,5);
-    return '<tr data-schedule-id="'+clean(s.id)+'"><td>'+clean(sec?.name||'Setor não identificado')+'</td><td>'+clean(day[Number(s.weekday)]||s.weekday||'—')+'</td><td>'+clean(s.shift||'—')+'</td><td>'+clean(end?time+'–'+end:time||'—')+'</td><td class="pieces">'+pieces+'</td><td class="total">'+clean(total.toLocaleString('pt-BR'))+' un.</td><td class="status">Ativa</td><td><button type="button" class="gao-edit-schedule" data-schedule-id="'+clean(s.id)+'">Editar</button></td></tr>';
+    return '<tr data-schedule-id="'+clean(s.id)+'"><td>'+clean(sec?.name||'Setor não identificado')+'</td><td>'+clean(day[Number(s.weekday)]||s.weekday||'—')+'</td><td>'+clean(s.shift||'—')+'</td><td>'+clean(end?time+'–'+end:time||'—')+'</td><td class="pieces">'+pieces+'</td><td class="total">'+clean(total.toLocaleString('pt-BR'))+' un.</td><td class="status" style="color:'+(s.timing_pending?'#b7791f':'#14824b')+'">'+(s.timing_pending?'Horário pendente':'Ativa')+'</td><td><button type="button" class="gao-edit-schedule" data-schedule-id="'+clean(s.id)+'">Editar</button></td></tr>';
   }).join('');
   panel.innerHTML='<div class="gao-program-schedule"><div class="gao-program-schedule-head"><div><h3>Programações cadastradas</h3><span>Itens previstos para entrega e base do SLA</span></div><span>'+rows.length+' programação(ões)</span></div>'+(rows.length?'<div style="overflow:auto"><table><thead><tr><th>Setor</th><th>Dia</th><th>Período</th><th>Horário</th><th>Peças previstas</th><th>Total</th><th>Status</th><th>Ações</th></tr></thead><tbody>'+html+'</tbody></table></div>':'<div class="empty">Nenhuma programação ativa encontrada para este cliente.</div>')+'</div>';
 }

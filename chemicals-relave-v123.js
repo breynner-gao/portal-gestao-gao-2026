@@ -561,7 +561,8 @@ function mount(force=false){
  render(isWasteRoute()?(location.hash==='#residuos-novo'?'waste-launch':location.hash==='#residuos-historico'?'waste-hist':'waste-dash'):'dash');mounted=true;
 }
 window.addEventListener('gao-open-waste',event=>openWaste(['dash','launch','hist'].includes(event.detail?.tab)?event.detail.tab:'dash'));
-fetch(DATA).then(r=>r.json()).then(d=>{historical=(d.rows||[]).map(x=>({...x,__historical:true}));mount()}).catch(()=>mount());
+const historicalReady=fetch(DATA).then(r=>r.ok?r.json():{rows:[]}).then(d=>{historical=(d.rows||[]).map(x=>({...x,__historical:true}));mount()}).catch(()=>mount());
+window.GAO_RELAVE_RECORDS=async()=>{await historicalReady;await window.GAO_CHEM_DB_LOAD();if(!window.GAO_CHEM_DB_READY)throw Error('Relave indisponível no banco.');const [{mergeRelaveArchive},archive]=await Promise.all([import('/relave-archive-v1.mjs?v=3'),window.GAO_RELAVE_ARCHIVE()]);return mergeRelaveArchive(all().filter(row=>/^\d{4}-\d{2}-\d{2}$/.test(row.date)).map(operationRecord),archive.rows||[],archive.excludedRows);};
 // Captura o clique ANTES do roteador SPA para o React não consumir a aba Relave.
 document.addEventListener('click',e=>{
  const b=e.target.closest?.('[data-relave-tab]');

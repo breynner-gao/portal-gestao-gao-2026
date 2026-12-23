@@ -1,6 +1,7 @@
+<script src="/auth-data-guard.js"></script>
 <!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+
 <title>SGQ · Ficha técnica no envio à facção · Prévia local</title>
 <style>body{margin:0;background:#edf4fa;color:#123652;font:16px system-ui}main{max-width:840px;margin:40px auto;padding:24px;background:white;border:1px solid #c4d7e6;border-radius:16px}button{font:inherit;cursor:pointer;padding:10px 14px;border:1px solid #a8c5d9;border-radius:8px;background:#e7f3fb;color:#123652}button:disabled{opacity:.6;cursor:default}input,select{font:inherit;padding:9px;border:1px solid #a8c5d9;border-radius:6px}dialog{background:#fff;color:#123652}header{padding:14px}h2{font-size:1.25rem}p[role=status]{padding:0 18px;color:#17533e}#test-log{white-space:pre-wrap;overflow-wrap:anywhere}small{line-height:1.5}</style>
 <main><h1>Ficha técnica no envio à facção</h1><p>Prévia local com dados fictícios. Não envia pedidos nem altera o banco do Portal.</p>
@@ -8,7 +9,7 @@
 <button data-faction-new-dispatch="A">Autorizar e enviar à facção</button>
 <details><summary>Controles de teste</summary><button id="fail-save">Simular falha ao salvar ficha</button> <button id="fail-send">Simular falha no envio</button> <button id="lost-send">Simular resposta perdida após envio</button> <button id="change-map">Simular mudança da posição</button><pre id="test-log" aria-live="polite"></pre></details></main>
 <div id="gao-linen-risk-shell"></div><nav class="gao-textile-subnav"></nav>
-<script>
+<script type="application/gao-auth" data-gao-type="text/javascript" >
 location.hash='enxoval-tecidos';
 window.GAO_AUTH_READY=Promise.resolve();window.GAO_AUTH_SESSION={access_token:'local-test-only',user:{id:'local-user'}};
 window.GAO_FACTION_MAP_DEMAND={scenario:'projection',asOf:'2026-12-15',rows:[
@@ -50,4 +51,7 @@ window.fetch=async(url,options={})=>{
  }else result=tables[table]||[];
  return new Response(JSON.stringify(result),{status:200,headers:{'Content-Type':'application/json'}});
 };
-</script><script type="module" src="/fabric-workflow-ui-v1.js?v=116"></script></html>
+</script><script type="application/gao-auth" data-gao-type="module"   data-gao-src="/fabric-workflow-ui-v1.js?v=116"></script></html>
+
+<script src="/supabase-auth-v1.js?v=12"></script>
+<script src="/portal-auth-loader.js?v=3"></script>

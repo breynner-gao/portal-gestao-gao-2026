@@ -1,5 +1,5 @@
 (()=>{
- const KEY='gao.chemicals.master.v78', DATA='/assets/chemicals-history-v71.json?v=84';
+ const KEY='gao.chemicals.master.v78', DATA='/api/chemical-history?v=84';
  const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
  const save=d=>localStorage.setItem(KEY,JSON.stringify(d));
  const norm=s=>String(s||'').trim().toUpperCase();

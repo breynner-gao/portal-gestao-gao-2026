@@ -2,7 +2,7 @@
  const ROUTE='/quimicos/inventario', KEY='gao.chemicals.inventory.v74', MASTER='gao.chemicals.master.v78';let last='', mounting=false;
  const fmt=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:3});const norm=s=>String(s||'').trim().toUpperCase();
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const data=()=>fetch('/assets/chemicals-history-v71.json?v=106').then(r=>{if(!r.ok)throw Error('Não foi possível carregar a referência de consumo.');return r.json()});
+ const data=()=>fetch('/api/chemical-history?v=106').then(r=>{if(!r.ok)throw Error('Não foi possível carregar a referência de consumo.');return r.json()});
  const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
  const master=()=>{try{return JSON.parse(localStorage.getItem(MASTER)||'{}')}catch{return {}}};
  function resolve(a,M){return window.GAO_CHEM_V84?.resolve(a,M)||((M.principles||[]).find(p=>norm(p.code)===norm(a)||norm(p.name)===norm(a))?.name)||null}
