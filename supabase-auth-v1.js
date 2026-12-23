@@ -8,6 +8,7 @@
   let restoreDelay=2000;
   window.GAO_AUTH_READY=new Promise(resolve=>{resolveReady=resolve});
 
+  function emailForLogin(username){const login=username.trim().toLowerCase();return /^homolog\.[a-z0-9._-]{3,30}$/.test(login)?login+'@homolog.gao.test':login.includes('@')?login:null;}
   const read=()=>{
     try{
       const value=JSON.parse(localStorage.getItem(STORAGE)||'null');
@@ -109,8 +110,9 @@
       try{
         const username=form.querySelector('#gao-auth-username').value.trim();
         const password=form.querySelector('#gao-auth-password').value;
-        const data=username.includes('@')
-          ? await request('/auth/v1/token?grant_type=password',{email:username,password})
+        const email=emailForLogin(username);
+        const data=email
+          ? await request('/auth/v1/token?grant_type=password',{email,password})
           : await request('/functions/v1/portal-login',{username,password});
         save(data);
         resolveReady(data);
