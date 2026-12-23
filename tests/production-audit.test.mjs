@@ -7,7 +7,7 @@ import {movementRows} from '../linen-management-views-v1.mjs';
 import {validSampleDate} from '../chemical-analysis-rules-v1.mjs';
 
 test('recorte legado auditado fecha custo, contribuições e desvio contra a meta', ()=>{
-  const cost=GAOChemicalCost.summarize([GAOChemicalCost.auditedLegacy]);
+  const cost=GAOChemicalCost.summarize([{cost:155327.798598,weight:1276065.26,tunnel:93578.64,extractors:61749.158598}]);
   assert.equal(cost.rate,0.1217240242070378);
   assert.equal(cost.limit.toFixed(3),'127606.526');
   assert.equal(cost.deviation.toFixed(6),'27721.272598');
@@ -24,17 +24,17 @@ test('pondera a razão e conserva ausência de peso ou de preço', ()=>{
   assert.equal(GAOChemicalCost.summarize([{cost:null,weight:10}]).rate,null);
 });
 
-test('prioriza ISO por cobertura e mantém semana 49 sem unidade fora da taxa', ()=>{
+test('prioriza ISO por cobertura usando os kg normalizados no banco', ()=>{
   const base={week_year:2026,calendar_basis:'ISO',chemical_consumptions:[{calculated_cost:120,consumption_liters:1}]};
   const rows=weeklyRows([],[
-    {...base,week_number:48,sunday:'2026-11-23',saturday:'2026-11-29',chemical_week_metrics:{kg_crm:104.975}},
-    {...base,week_number:49,sunday:'2026-11-30',saturday:'2026-12-06',chemical_week_metrics:{kg_crm:94.112}},
+    {...base,week_number:48,sunday:'2026-11-23',saturday:'2026-11-29',chemical_week_metrics:{kg_crm:104975}},
+    {...base,week_number:49,sunday:'2026-11-30',saturday:'2026-12-06',chemical_week_metrics:{kg_crm:94112}},
     {...base,week_number:50,calendar_basis:'LEGACY',sunday:'2026-12-06',saturday:'2026-12-12',chemical_week_metrics:{kg_crm:100000}}
   ]);
   assert.equal(rows.length,2);
-  assert.equal(rows[1].originalWeight,94.112);
-  assert.equal(rows[1].weight,null);
-  assert.equal(summary(rows).rateWeeks,1);
+  assert.equal(rows[1].originalWeight,94112);
+  assert.equal(rows[1].weight,94112);
+  assert.equal(summary(rows).rateWeeks,2);
 });
 
 test('uma solicitação com sugestões repetidas e quatro eventos distintos preserva o saldo', ()=>{

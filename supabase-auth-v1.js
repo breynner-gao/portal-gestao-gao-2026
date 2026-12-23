@@ -8,6 +8,7 @@
   let restoreDelay=2000;
   window.GAO_AUTH_READY=new Promise(resolve=>{resolveReady=resolve});
 
+  function emailForLogin(username){const login=username.trim().toLowerCase();return login.includes('@')?login:null;}
   const read=()=>{
     try{
       const value=JSON.parse(localStorage.getItem(STORAGE)||'null');
@@ -109,8 +110,9 @@
       try{
         const username=form.querySelector('#gao-auth-username').value.trim();
         const password=form.querySelector('#gao-auth-password').value;
-        const data=username.includes('@')
-          ? await request('/auth/v1/token?grant_type=password',{email:username,password})
+        const email=emailForLogin(username);
+        const data=email
+          ? await request('/auth/v1/token?grant_type=password',{email,password})
           : await request('/functions/v1/portal-login',{username,password});
         save(data);
         resolveReady(data);
@@ -127,7 +129,7 @@
 
   async function signOut(){
     if(signingOut)return;
-    signingOut=true;
+    signingOut=true;window.GAO_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
     const session=read()||window.GAO_AUTH_SESSION;
     clear();
     delete window.GAO_AUTH_SESSION;
@@ -182,7 +184,7 @@
     if(event.key!==STORAGE||signingOut) return;
     const latest=read(),current=window.GAO_AUTH_SESSION;
     if(current&&(!latest||latest.user?.id!==current.user?.id)){
-      signingOut=true;
+      signingOut=true;window.GAO_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
       delete window.GAO_AUTH_SESSION;
       location.reload();
     }else if(current&&latest){
@@ -207,6 +209,14 @@
       }
     }
     if(session){
+      try{
+        const check=await fetch(SB+'/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(15000)});
+        if(!check.ok)throw Error('Sessão inválida');
+        const user=await check.json();
+        if(!user.id)throw Error("Sessão inválida.");
+      }catch(error){clear();delete window.GAO_AUTH_SESSION;showGate();return;}
+      window.GAO_AUTHENTICATED=true;
+      document.body.dataset.gaoAuthorized='true';
       window.GAO_AUTH_SESSION=session;
       resolveReady(session);
     }else{

@@ -16,12 +16,6 @@ const weekLabel = key => 'S' + key.slice(6) + '/' + key.slice(0,4);
 const dateLabel = date => date.slice(0,10).split('-').reverse().join('/');
 const dateToday = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 
-// On these five launches both CRM and equipment weights are on the tonne scale.
-// Match the original values so a subsequent correction in the source takes precedence.
-const crmInTonnes = new Map([
-  ['2026-W44',103.106], ['2026-W45',107.472], ['2026-W46',106.190],
-  ['2026-W47',104.489], ['2026-W48',104.975]
-]);
 
 function recordedCost(row) {
   const volume = number(row.consumption_liters);
@@ -36,7 +30,7 @@ export function weeklyRows(archive, records) {
   const weeks = new Map(archive.map(row => {
     const key = weekKey(2026,row.week);
     return [key, {
-      key, ...archiveDates(row.period), period:row.period, source:'Histórico GAO', products:[],
+      key, ...archiveDates(row.period), period:row.period, source:'Calendário antigo · banco', products:[],
       liters:sum(Object.values(row.products ?? {}).map(number).filter(x => x != null).map(x => x/1000)),
       cost:number(row.costTotal) || null, weight:number(row.crm)
     }];
@@ -50,16 +44,14 @@ export function weeklyRows(archive, records) {
       liters:number(product.consumption_liters), cost:recordedCost(product)
     }));
     const weight = number(row.chemical_week_metrics?.[0]?.kg_crm ?? row.chemical_week_metrics?.kg_crm);
-    const unresolvedWeight = row.calendar_basis === 'ISO' && key === '2026-W49' && weight === 94.112;
-    const inTonnes = row.calendar_basis === 'ISO' && crmInTonnes.get(key) === weight;
     weeks.set(key, {
       key, start:row.sunday, end:row.saturday, period:dateLabel(row.sunday)+' a '+dateLabel(row.saturday),
-      iso:row.calendar_basis === 'ISO', source:row.calendar_basis === 'ISO' ? 'Lançamento ISO' : 'Lançamento legado',
+      iso:row.calendar_basis === 'ISO', source:row.calendar_basis === 'ISO' ? 'Lançamento ISO' : 'Calendário antigo',
       liters:completeSum(products.map(p => p.liters)), cost:completeSum(products.map(p => p.cost)),
-      weight:unresolvedWeight ? null : inTonnes ? Math.round(weight * 1000) : weight,
-      originalWeight:weight, originalUnit:unresolvedWeight ? null : inTonnes ? 't' : 'kg',
-      weightPending:unresolvedWeight ? '94,112 na fonte; unidade a conciliar' : null,
-      sourceVersion:row.id ?? null, sourceTonnes:inTonnes ? weight : null, products
+      weight,
+      originalWeight:weight, originalUnit:'kg',
+      weightPending:null,
+      sourceVersion:row.id ?? null, sourceTonnes:null, products
     });
   }
   const rows = [...weeks.values()];
@@ -172,6 +164,8 @@ async function read(path, body) {
   return response.json();
 }
 
+export async function loadChemicalWeeks(){const [archive,rows]=await Promise.all([readArchive(),readWeeks()]);return weeklyRows(archive,rows);}
+
 async function readWeeks() {
   const query = new URLSearchParams({
     select:'id,week_year,week_number,calendar_basis,sunday,saturday,organizations!inner(kind,active),chemical_week_metrics(kg_crm),chemical_consumptions(equipment,consumption_liters,price_per_liter,calculated_cost,chemical_products(name))',
@@ -182,7 +176,7 @@ async function readWeeks() {
 }
 
 async function readArchive() {
-  const result = await fetch('/assets/chemicals-history-v71.json?v=2',{signal:AbortSignal.timeout(12000)});
+  const result = await fetch('/api/chemical-history?v=2',{signal:AbortSignal.timeout(12000)});
   if (!result.ok) throw Error('Histórico indisponível');
   return (await result.json()).weeks;
 }

@@ -3,7 +3,7 @@
  function isInventory(){return location.pathname===ROUTE}
  function staleNative(){return [...document.querySelectorAll('section.data-panel')].filter(x=>x.id!=='chem-v74' && /Inventário de químicos/i.test(x.textContent||''))}
  const fmt=n=>Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:3});
- async function data(){return fetch('/assets/chemicals-history-v71.json?v=74').then(r=>r.json())}
+ async function data(){return fetch('/api/chemical-history?v=74').then(r=>r.json())}
  function load(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}}
  function save(v){localStorage.setItem(KEY,JSON.stringify(v))}
  function panel(){return staleNative()[0]}
