@@ -1,0 +1,14 @@
+{
+  "approved": "31e01947c3ced81bb2dbd571823cf1e2a73dca75",
+  "production_base": "2c2beb03ad3b2830a8e92951fd6cd69e7415855e",
+  "files": {
+    "laundry-collection-v97.js": "c0e693cceeb643de9eee9e7e9bafd85272006a51b60d41b401322a2442bebb7f",
+    "laundry-collection-cards-v1.css": "c8a73bce8c241050a677551daf42fb64e24aa5f9b0183a9f1289d6ac24ac4c66",
+    "auth-data-guard.js": "3ac18096159a9f716c284284cd8f91d92eeb7691053f014b70451d48aadc62da",
+    "portal-auth-loader.js": "9a325d8c0504e42193debfcc73a7acc615f7c4443674c4fb6d3e0488a01c12ac",
+    "supabase-auth-v1.js": "d6902fab6a53c87ed8bbabdee9c4fcbc398df796e509f460653a29ac6c137245",
+    "laundry-delivery-v622.js": "221e831e2dbdecdd2941cb8022807a1cb2074d8df355ec8139124117b7a0ed17",
+    "laundry-dashboard-v97.js": "6364c99dfcc303976f47749b944edea9800d19183900d9d5814bc4324b02c9c8",
+    "_headers": "43733cc14d70000dd139ecce8acd117565bcccf33f2fb510d33e611cb2b86fde"
+  }
+}

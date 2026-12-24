@@ -72,8 +72,10 @@ test('entrega em atendimento carrega os detalhes necessários em paralelo',async
 
 test('coletas preservam a fila e mostram pendência, mesmo com horários preenchidos',()=>{
  const {subject}=runtime('laundry-collection-v97.js','collectionWindowLabel');
- assert.equal(subject.collectionWindowLabel({timing_pending:true},{scheduled_start:'17:00',scheduled_end:'18:00'}),'Horário pendente');
- assert.equal(subject.collectionWindowLabel({}, {timing_pending:true,scheduled_start:'17:00',scheduled_end:'18:00'}),'Horário pendente');
- assert.equal(subject.collectionWindowLabel({}, {scheduled_start:'13:00',scheduled_end:'14:00'}),'Janela 13:00–14:00');
- assert.equal(subject.collectionWindowLabel({}, {scheduled_start:'13:00'}),'Horário pendente');
+ const scheduledRun={schedule_id:'programacao-existente'};
+ assert.equal(subject.collectionWindowLabel({...scheduledRun,timing_pending:true},{scheduled_start:'17:00',scheduled_end:'18:00'}),'Horário pendente');
+ assert.equal(subject.collectionWindowLabel(scheduledRun, {timing_pending:true,scheduled_start:'17:00',scheduled_end:'18:00'}),'Horário pendente');
+ assert.equal(subject.collectionWindowLabel(scheduledRun, {scheduled_start:'13:00',scheduled_end:'14:00'}),'Janela 13:00–14:00');
+ assert.equal(subject.collectionWindowLabel(scheduledRun, {scheduled_start:'13:00'}),'Horário pendente');
+ assert.equal(subject.collectionWindowLabel({schedule_id:null},undefined),'Coleta extra · sem janela');
 });
