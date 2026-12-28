@@ -1,14 +1,14 @@
 (()=>{ 
-  const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-  const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZxdXp1eGRxdmhlY2lqanV4Ym1nIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk1ODg3NDEsImV4cCI6MjEwNTE2NDc0MX0.rE9sASn0lrz1bAqb_qC_BeCjAUkt182xlyMtciqpPGk';
-  const STORAGE='sb-fquzuxdqvhecijjuxbmg-auth-token';
+  const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+  const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFvdHZ3bXVkZHFrcXJ2YWRuZ3NuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4NzAwMzQsImV4cCI6MjExMzQ0NjAzNH0.thcN-iVQrJVr3VBmxYHt-Zg9Gr9F917ipa2_MgE6tFQ';
+  const STORAGE='sb-aotvwmuddqkqrvadngsn-auth-token';
   let resolveReady;
   let booted=false;
   let refreshPromise=null;
   let restoreDelay=2000;
   window.GAO_AUTH_READY=new Promise(resolve=>{resolveReady=resolve});
 
-  function emailForLogin(username){const login=username.trim().toLowerCase();return login.includes('@')?login:null;}
+  function emailForLogin(username){const login=username.trim().toLowerCase();return /^homolog\.[a-z0-9._-]{3,30}$/.test(login)?login+'@homolog.gao.test':login.includes('@')?login:null;}
   const read=()=>{
     try{
       const value=JSON.parse(localStorage.getItem(STORAGE)||'null');
@@ -129,7 +129,7 @@
 
   async function signOut(){
     if(signingOut)return;
-    signingOut=true;window.GAO_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
+    signingOut=true;window.GAO_HOMOLOG_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
     const session=read()||window.GAO_AUTH_SESSION;
     clear();
     delete window.GAO_AUTH_SESSION;
@@ -184,7 +184,7 @@
     if(event.key!==STORAGE||signingOut) return;
     const latest=read(),current=window.GAO_AUTH_SESSION;
     if(current&&(!latest||latest.user?.id!==current.user?.id)){
-      signingOut=true;window.GAO_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
+      signingOut=true;window.GAO_HOMOLOG_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
       delete window.GAO_AUTH_SESSION;
       location.reload();
     }else if(current&&latest){
@@ -213,9 +213,9 @@
         const check=await fetch(SB+'/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(15000)});
         if(!check.ok)throw Error('Sessão inválida');
         const user=await check.json();
-        if(!user.id)throw Error("Sessão inválida.");
+        if(user.app_metadata?.homologation!==true)throw Error('Use uma conta de teste da homologação.');
       }catch(error){clear();delete window.GAO_AUTH_SESSION;showGate();return;}
-      window.GAO_AUTHENTICATED=true;
+      window.GAO_HOMOLOG_AUTHENTICATED=true;
       document.body.dataset.gaoAuthorized='true';
       window.GAO_AUTH_SESSION=session;
       resolveReady(session);

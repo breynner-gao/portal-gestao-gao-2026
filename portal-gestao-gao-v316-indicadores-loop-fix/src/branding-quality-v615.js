@@ -17,7 +17,7 @@ async function qualityHome(){
  const area=document.querySelector('.content-area'); if(!area||area.querySelector('.gao-quality-home'))return;
  const stack=area.querySelector('.page-stack'); if(!stack)return;
  stack.classList.add('gao-quality-home');
- const SB='https://fquzuxdqvhecijjuxbmg.supabase.co', KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+ const SB='https://aotvwmuddqkqrvadngsn.supabase.co', KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
  const api=async path=>{const r=await fetch(`${SB}/rest/v1/${path}`,{headers:{apikey:KEY,Authorization:`Bearer ${KEY}`}});if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()};
  const metric=(label,id,detail='')=>`<div class="gao-metric"><span>${label}</span><strong id="${id}">Não apurado</strong><small id="${id}-detail">${detail}</small></div>`;
  const group=(title,body,cls='')=>`<article class="gao-group ${cls}"><h2>${title}</h2>${body}</article>`;

@@ -1,6 +1,6 @@
 (()=>{
  'use strict';
- const SB='https://fquzuxdqvhecijjuxbmg.supabase.co',KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+ const SB='https://aotvwmuddqkqrvadngsn.supabase.co',KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
  const headers={apikey:KEY,Authorization:`Bearer ${KEY}`};
  const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
  const br=(v,d=2)=>Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});

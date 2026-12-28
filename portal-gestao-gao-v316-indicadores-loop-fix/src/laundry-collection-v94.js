@@ -1,5 +1,5 @@
 (()=>{
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co', KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co', KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const token=()=>{for(const k of Object.keys(localStorage)){if(k.startsWith('sb-')&&k.endsWith('-auth-token'))try{const x=JSON.parse(localStorage.getItem(k)||'null'),t=x?.access_token||x?.currentSession?.access_token||x?.session?.access_token;if(t)return t}catch{}}return''};
 const H=(extra={})=>({apikey:KEY,Authorization:`Bearer ${token()||KEY}`,'Content-Type':'application/json',...extra});
 async function req(path,opt={}){const r=await fetch(`${SB}/rest/v1/${path}`,{...opt,headers:H(opt.headers||{})});if(!r.ok)throw Error(await r.text());const tx=await r.text();return tx?JSON.parse(tx):null}

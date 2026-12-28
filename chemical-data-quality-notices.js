@@ -10,7 +10,7 @@
   try{
    const session=window.GAO_AUTH_SESSION||await window.GAO_AUTH_READY;if(!session?.access_token)return;
    const query=new URLSearchParams({select:'week_number,chemical_week_metrics(kg_crm,crm_centavos_per_kg),chemical_equipment_metrics(equipment,processed_kg,weight_input_unit,weight_input_value,calculated_cost),chemical_consumptions(equipment,consumption_liters,calculated_cost,chemical_products(name))',week_year:'eq.2026',week_number:'eq.49',calendar_basis:'eq.ISO',deleted_at:'is.null'});
-   const response=await fetch('https://fquzuxdqvhecijjuxbmg.supabase.co/rest/v1/chemical_weeks?'+query,{headers:{apikey:'sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ',Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(15000)});if(!response.ok)return;
+   const response=await fetch('https://aotvwmuddqkqrvadngsn.supabase.co/rest/v1/chemical_weeks?'+query,{headers:{apikey:'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F',Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(15000)});if(!response.ok)return;
    const row=(await response.json())[0];if(!row)return;
    const eq=row.chemical_equipment_metrics.find(x=>x.equipment==='extratora');
    const avra=row.chemical_consumptions.find(x=>x.equipment==='extratora'&&/AVRA/i.test(x.chemical_products?.name||''));

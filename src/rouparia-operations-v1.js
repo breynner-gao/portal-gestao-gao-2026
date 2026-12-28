@@ -1,6 +1,6 @@
 (() => {
-  const URL='https://fquzuxdqvhecijjuxbmg.supabase.co';
-  const KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+  const URL='https://aotvwmuddqkqrvadngsn.supabase.co';
+  const KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
   const token=()=>{for(const k of Object.keys(localStorage)){if(k.startsWith('sb-')&&k.endsWith('-auth-token'))try{const x=JSON.parse(localStorage.getItem(k)||'{}');if(x.access_token)return x.access_token}catch{}}return ''};
   const api=async(table,query='',opts={})=>{const r=await fetch(URL+'/rest/v1/'+table+(query?'?'+query:''),{method:opts.method||'GET',headers:{apikey:KEY,Authorization:'Bearer '+token(),'Content-Type':'application/json',Prefer:'return=representation'},body:opts.body?JSON.stringify(opts.body):undefined});if(!r.ok)throw Error(await r.text());return r.status===204?null:r.json()};
   const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));

@@ -102,8 +102,8 @@ function loadCustomerHistory(){
  customerHistoryRequest=(async()=>{
   const session=window.GAO_AUTH_SESSION||await window.GAO_AUTH_READY;
   if(!session?.access_token)throw Error('Entre no portal para consultar o histórico.');
-  const response=await fetch('https://fquzuxdqvhecijjuxbmg.supabase.co/rest/v1/chemical_portal_state?select=payload&state_key=eq.gao.chemicals.relave.customer-history.202608-20261111',{
-   headers:{apikey:'sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ',Authorization:'Bearer '+session.access_token}
+  const response=await fetch('https://aotvwmuddqkqrvadngsn.supabase.co/rest/v1/chemical_portal_state?select=payload&state_key=eq.gao.chemicals.relave.customer-history.202608-20261111',{
+   headers:{apikey:'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F',Authorization:'Bearer '+session.access_token}
   });
   if(!response.ok)throw Error('Não foi possível consultar o histórico.');
   const data=(await response.json())[0]?.payload;

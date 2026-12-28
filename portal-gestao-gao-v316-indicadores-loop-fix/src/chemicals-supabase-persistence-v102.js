@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const API='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+const API='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const KEYS=['gao.chemicals.master.v78','gao.chemicals.inventory.v74'];
 const rawSet=Storage.prototype.setItem, rawGet=Storage.prototype.getItem;
 let hydrating=true, queue=Promise.resolve();

@@ -7,8 +7,8 @@ import {productivityView, productivityRecords, shiftDate} from './linen-producti
 import {workflowView,bindEvaluationProductPickers} from './linen-management-workflow-v1.mjs?v=6';
 
 const HOST='gao-linen-operations';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const API='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+const API='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const qty=value=>Number(value).toLocaleString('pt-BR');
 const stockQty=value=>Math.max(0,Math.floor(Number(value)||0));

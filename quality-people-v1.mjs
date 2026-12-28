@@ -36,10 +36,10 @@ export function mountQualityPeople(host) {
 async function peopleRpc(name, parameters = {}) {
   const session = window.GAO_AUTH_SESSION || await window.GAO_AUTH_READY;
   if (!session?.access_token) return null;
-  const response = await fetch('https://fquzuxdqvhecijjuxbmg.supabase.co/rest/v1/rpc/'+name, {
+  const response = await fetch('https://aotvwmuddqkqrvadngsn.supabase.co/rest/v1/rpc/'+name, {
     method:'POST',
     headers:{
-      apikey:'sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ',
+      apikey:'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F',
       Authorization:'Bearer '+session.access_token,
       'Content-Type':'application/json'
     },

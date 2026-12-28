@@ -8,8 +8,8 @@ const productivity = (quantity,minutes) => { const q=Number(quantity||0),m=Numbe
   const EXE_KEY = 'gao-quality-activity-executions-v2';
   const OLD_KEY = 'gao-quality-activities-v1';
   const CLOSE_KEY = 'gao-quality-activity-closures-v1';
-  const SB='https://fquzuxdqvhecijjuxbmg.supabase.co';
-  const SB_KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+  const SB='https://aotvwmuddqkqrvadngsn.supabase.co';
+  const SB_KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
   const REMOTE_KEYS=[DEF_KEY,SCH_KEY,EXE_KEY];
   const uid = p => `${p}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const now = () => new Date();
@@ -27,7 +27,7 @@ const productivity = (quantity,minutes) => { const q=Number(quantity||0),m=Numbe
   async function loadRemoteState(){try{const q=REMOTE_KEYS.map(k=>encodeURIComponent(k)).join(',');const r=await fetch(`${SB}/rest/v1/chemical_portal_state?select=state_key,payload&state_key=in.(${q})`,{headers:sbHeaders()});if(!r.ok)throw new Error(`Supabase ${r.status}`);const rows=await r.json();let changed=false;for(const row of rows||[]){if(!row?.state_key||!Array.isArray(row.payload))continue;const local=read(row.state_key,[]);const merged=mergeRecords(local,row.payload);localStorage.setItem(row.state_key,JSON.stringify(merged));changed=true;}return changed;}catch(e){console.warn('[atividades] leitura central indisponível',e);return false;}}
   const user = () => { for (const k of Object.keys(localStorage)) { if (!/user|profile|session/i.test(k)) continue; try { const x=JSON.parse(localStorage.getItem(k)||'null'); const n=x?.user?.name||x?.name||x?.full_name; if(n)return String(n); } catch {} } return 'Usuário logado'; };
   let responsibleUsers=['Ana Silvia','Celso Coutinho','Vanderson Rodrigo Penha Carneiro','Breynner Santos'];
-  async function loadResponsibleUsers(){ try { const tk=Object.keys(localStorage).map(k=>{try{const x=JSON.parse(localStorage.getItem(k)||'null');return x?.access_token||x?.currentSession?.access_token||x?.session?.access_token||''}catch{return ''}}).find(Boolean)||''; const r=await fetch('https://fquzuxdqvhecijjuxbmg.supabase.co/functions/v1/admin-users',{method:'POST',headers:{apikey:'sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ',Authorization:`Bearer ${tk}`, 'Content-Type':'application/json'},body:JSON.stringify({action:'list'})}); if(!r.ok)return; const d=await r.json(); const arr=Array.isArray(d)?d:(d.users||d.data||d.memberships||[]); const remote=arr.filter(x=>x?.active!==false).map(x=>x.fullName||x.full_name||x.name||x.email).filter(Boolean); responsibleUsers=[...new Set([...responsibleUsers,...remote])].sort((a,b)=>a.localeCompare(b,'pt-BR')); }catch{} }
+  async function loadResponsibleUsers(){ try { const tk=Object.keys(localStorage).map(k=>{try{const x=JSON.parse(localStorage.getItem(k)||'null');return x?.access_token||x?.currentSession?.access_token||x?.session?.access_token||''}catch{return ''}}).find(Boolean)||''; const r=await fetch('https://aotvwmuddqkqrvadngsn.supabase.co/functions/v1/admin-users',{method:'POST',headers:{apikey:'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F',Authorization:`Bearer ${tk}`, 'Content-Type':'application/json'},body:JSON.stringify({action:'list'})}); if(!r.ok)return; const d=await r.json(); const arr=Array.isArray(d)?d:(d.users||d.data||d.memberships||[]); const remote=arr.filter(x=>x?.active!==false).map(x=>x.fullName||x.full_name||x.name||x.email).filter(Boolean); responsibleUsers=[...new Set([...responsibleUsers,...remote])].sort((a,b)=>a.localeCompare(b,'pt-BR')); }catch{} }
   const defaults = [
     ['CADASTRO_PECAS','Cadastro de peças novas','Movimentação de enxoval','QUANTITY',60,'NORMAL'],
     ['RECEBIMENTO_COSTURA','Recebimento de peças da costura','Movimentação de enxoval','QUANTITY',60,'NORMAL'],

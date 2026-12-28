@@ -1,0 +1,14 @@
+import fs from 'node:fs';
+let file='laundry-collection-v97.js',s=fs.readFileSync(file,'utf8');
+const tick=String.fromCharCode(96),dollar=String.fromCharCode(36);
+const from='await patch('+tick+'laundry_collection_runs_v2?id=eq.'+dollar+'{r.id}'+tick+',{status:'+String.fromCharCode(39)+'CONCLUIDA'+String.fromCharCode(39)+',';
+const to="await finalizeCollection(r,{status:'CONCLUIDA',";
+if(s.split(from).length-1!==3)throw Error('Esperadas três conclusões condicionais');
+s=s.replaceAll(from,to);
+const helper="async function finalizeCollection(run,payload){const rows=await patch("+tick+"laundry_collection_runs_v2?id=eq."+dollar+"{run.id}&status=eq.EM_COLETA"+tick+",payload);if(!rows?.length)throw Error('Esta coleta mudou ou aguarda o supervisor. Atualize a fila antes de continuar.');return rows}\n";
+s=s.replace('async function openRun(id){',helper+'async function openRun(id){');
+const ending="close()}}catch(error){notice(error.message||'Não foi possível abrir a coleta.',true)}";
+if(!s.includes(ending))throw Error('Final da janela mudou');
+s=s.replace(ending,"close()};const finishButton=modal.querySelector('#g61-finish'),finishAction=finishButton.onclick;finishButton.onclick=async()=>{if(finishButton.disabled)return;finishButton.disabled=true;try{await finishAction()}catch(error){notice(error.message||'Não foi possível finalizar. Atualize a fila.',true)}finally{finishButton.disabled=false}}}catch(error){notice(error.message||'Não foi possível abrir a coleta.',true)}");
+fs.writeFileSync(file,s);
+console.log('Conclusões condicionais e mensagem de concorrência preservam a revisão e o histórico.');

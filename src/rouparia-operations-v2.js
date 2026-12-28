@@ -1,7 +1,7 @@
 (() => {
   "use strict";
-  const SB = "https://fquzuxdqvhecijjuxbmg.supabase.co";
-  const KEY = "sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ";
+  const SB = "https://aotvwmuddqkqrvadngsn.supabase.co";
+  const KEY = "sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F";
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const isoNow = () => new Date().toISOString();

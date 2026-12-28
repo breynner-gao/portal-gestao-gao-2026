@@ -1,8 +1,8 @@
 import './chemical-cost-audit-v1.js?v=1';
 import { costs, isoWeek, number } from './wash-recipe-rules.js?v=1';
 
-const rest = 'https://fquzuxdqvhecijjuxbmg.supabase.co/rest/v1/';
-const apiKey = 'sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const rest = 'https://aotvwmuddqkqrvadngsn.supabase.co/rest/v1/';
+const apiKey = 'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const brl = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
 const qty = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:2});
 const rate = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL', minimumFractionDigits:3, maximumFractionDigits:3});

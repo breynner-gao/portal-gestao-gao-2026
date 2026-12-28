@@ -2,9 +2,9 @@
    Regra: cada linha é filtrada pelo ID real da programação -> sector_id -> unit_id -> client_id.
    Nunca usa nome de setor, evitando mistura entre clientes com setores homônimos.
    Seleção em massa fica desabilitada nesta visão para impedir ações em linhas ocultas. */
-const SUPABASE_URL='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const ANON_KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
-const authHeaders=()=>{let token='';try{const raw=localStorage.getItem('sb-fquzuxdqvhecijjuxbmg-auth-token');const obj=raw?JSON.parse(raw):null;token=obj?.access_token||obj?.currentSession?.access_token||''}catch{}return{apikey:ANON_KEY,Authorization:`Bearer ${token||ANON_KEY}`}};
+const SUPABASE_URL='https://aotvwmuddqkqrvadngsn.supabase.co';
+const ANON_KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
+const authHeaders=()=>{let token='';try{const raw=localStorage.getItem('sb-aotvwmuddqkqrvadngsn-auth-token');const obj=raw?JSON.parse(raw):null;token=obj?.access_token||obj?.currentSession?.access_token||''}catch{}return{apikey:ANON_KEY,Authorization:`Bearer ${token||ANON_KEY}`}};
 async function rest(table,select='*',order='name.asc'){const q=new URLSearchParams({select});if(order)q.set('order',order);const r=await fetch(`${SUPABASE_URL}/rest/v1/${table}?${q}`,{headers:authHeaders()});if(!r.ok)throw new Error(await r.text());return r.json()}
 let selectedClient='';let scheduleClient=new Map();let observer=null;let applying=false;let relationRefreshTimer=null;let saveHooked=false;
 function lockBulk(table){

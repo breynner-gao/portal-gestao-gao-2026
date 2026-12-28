@@ -1,0 +1,20 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const here=process.cwd(),source=path.resolve(here,'../sgq-fase1-homolog');
+if(!here.endsWith('sgq-fase2-bloco-a'))throw Error('Somente a copia isolada da Fase 2');
+const helpers=['homologation-guard.js','homolog-auth-loader.js','homolog-home-dashboard.mjs','homolog-chemical-review.js','homolog-schedule-windows.js','supabase-auth-v1.js','_headers'];
+for(const file of helpers)fs.copyFileSync(path.join(source,file),path.join(here,file));
+const prod='fquzuxdqvhecijjuxbmg',homolog='aotvwmuddqkqrvadngsn',oldKey='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ',newKey='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
+function walk(dir){for(const item of fs.readdirSync(dir,{withFileTypes:true})){if(['.git','db','docs','tests','dev','supabase','.github'].includes(item.name))continue;const p=path.join(dir,item.name);if(item.isDirectory())walk(p);else if(/\.(js|mjs|html|json|css)$/.test(item.name)){const old=fs.readFileSync(p,'utf8');const next=old.replaceAll(prod,homolog).replaceAll(oldKey,newKey);if(next!==old)fs.writeFileSync(p,next)}}}
+walk(here);
+let html=fs.readFileSync('index.html','utf8').replace('/auth-data-guard.js','/homologation-guard.js').replace('<title>Portal de Gestão GAO</title>','<title>HOMOLOGAÇÃO · Fase 2/A · Portal GAO</title>');
+html=html.replace(/<script src="\/auth-module-loader[^"]*"[^>]*><\/script>/g,'');
+html=html.replace(/<script src="\/auth-data-loader[^"]*"[^>]*><\/script>/g,'');
+html=html.replace(/<script src="\/portal-auth-loader[^"]*"[^>]*><\/script>/g,'');
+html=html.replace(/<script[^>]*data-gao-src="\/(laundry-schedule-windows|chemical-data-quality-notices)\.js"[^>]*><\/script>/g,'');
+html=html.replace('</body>','<script type="application/gao-auth" data-gao-type="module" data-gao-src="/homolog-home-dashboard.mjs"></script>\n<script type="application/gao-auth" data-gao-type="text/javascript" data-gao-src="/homolog-schedule-windows.js"></script>\n<script type="application/gao-auth" data-gao-type="text/javascript" data-gao-src="/homolog-chemical-review.js"></script>\n<script src="/homolog-auth-loader.js?v=3"></script>\n</body>');
+fs.writeFileSync('index.html',html);
+let guard=fs.readFileSync('homologation-guard.js','utf8');
+guard=guard.replace("url.pathname==='/homolog-chemical-history'","['/homolog-chemical-history','/api/chemical-history'].includes(url.pathname)");
+fs.writeFileSync('homologation-guard.js',guard);
+console.log('Previa isolada: somente Supabase de homologacao, faixa visivel e integracoes bloqueadas.');

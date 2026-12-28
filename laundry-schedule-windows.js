@@ -1,8 +1,8 @@
 /* Portal SGQ — Fase 1. */
 (() => {
  'use strict';
- const endpoint='https://fquzuxdqvhecijjuxbmg.supabase.co/rest/v1/rpc/';
- const key='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+ const endpoint='https://aotvwmuddqkqrvadngsn.supabase.co/rest/v1/rpc/';
+ const key='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
  const days=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const clock=v=>v?.slice(0,5)||'';

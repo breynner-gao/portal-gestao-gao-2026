@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co', API='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co', API='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const KEY='gao.chemicals.resale.v109', LS=KEY;
 let state={clients:[],products:[],movements:[],purchases:[]}, tab='painel';
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];

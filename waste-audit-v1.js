@@ -1,12 +1,12 @@
 (()=>{
 'use strict';
-const project='https://fquzuxdqvhecijjuxbmg.supabase.co';
-const key='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const project='https://aotvwmuddqkqrvadngsn.supabase.co';
+const key='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 const base=project+'/storage/v1/object';
 const allowed={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
 
 function headers(){
-  const session=JSON.parse(localStorage.getItem('sb-fquzuxdqvhecijjuxbmg-auth-token')||'null');
+  const session=JSON.parse(localStorage.getItem('sb-aotvwmuddqkqrvadngsn-auth-token')||'null');
   const token=session?.access_token||session?.currentSession?.access_token||session?.session?.access_token;
   if(!token) throw Error('Entre novamente no Portal para acessar os documentos.');
   return {apikey:key,Authorization:'Bearer '+token};

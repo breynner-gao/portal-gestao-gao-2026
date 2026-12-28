@@ -1,4 +1,4 @@
-const SB='https://fquzuxdqvhecijjuxbmg.supabase.co',KEY='sb_publishable_icrk6TaZexgiSIq63zX_ng_40JGaYlJ';
+const SB='https://aotvwmuddqkqrvadngsn.supabase.co',KEY='sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F';
 function tok(){for(const k of Object.keys(localStorage))if(k.startsWith('sb-')&&k.endsWith('-auth-token'))try{const x=JSON.parse(localStorage.getItem(k)||'null');const t=x?.access_token??x?.currentSession?.access_token??x?.session?.access_token;if(t)return t}catch{}return''}
 async function rest(t,q=''){const r=await fetch(`${SB}/rest/v1/${t}${q?'?'+q:''}`,{headers:{apikey:KEY,Authorization:`Bearer ${tok()}`}});if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||'Erro ao carregar acesso');return r.json()}
 async function rpc(name,body){const r=await fetch(`${SB}/rest/v1/rpc/${name}`,{method:'POST',headers:{apikey:KEY,Authorization:`Bearer ${tok()}`,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||'Erro ao salvar acesso');return r.json().catch(()=>null)}
