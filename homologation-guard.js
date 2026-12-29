@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   window.GAO_HOMOLOG_AUTHENTICATED=false;
+  window.GAO_AUTHENTICATED=false;
   const target = 'aotvwmuddqkqrvadngsn.supabase.co';
   Object.defineProperty(window, 'GAO_HOMOLOGATION', {value: Object.freeze({enabled:true, externalIntegrations:false, automaticJobs:false}), configurable:false});
   const style = document.createElement('style');

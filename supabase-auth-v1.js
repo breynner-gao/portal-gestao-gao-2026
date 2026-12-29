@@ -129,7 +129,7 @@
 
   async function signOut(){
     if(signingOut)return;
-    signingOut=true;window.GAO_HOMOLOG_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
+    signingOut=true;window.GAO_HOMOLOG_AUTHENTICATED=false;window.GAO_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
     const session=read()||window.GAO_AUTH_SESSION;
     clear();
     delete window.GAO_AUTH_SESSION;
@@ -184,7 +184,7 @@
     if(event.key!==STORAGE||signingOut) return;
     const latest=read(),current=window.GAO_AUTH_SESSION;
     if(current&&(!latest||latest.user?.id!==current.user?.id)){
-      signingOut=true;window.GAO_HOMOLOG_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
+      signingOut=true;window.GAO_HOMOLOG_AUTHENTICATED=false;window.GAO_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
       delete window.GAO_AUTH_SESSION;
       location.reload();
     }else if(current&&latest){
@@ -216,6 +216,7 @@
         if(user.app_metadata?.homologation!==true)throw Error('Use uma conta de teste da homologação.');
       }catch(error){clear();delete window.GAO_AUTH_SESSION;showGate();return;}
       window.GAO_HOMOLOG_AUTHENTICATED=true;
+      window.GAO_AUTHENTICATED=true;
       document.body.dataset.gaoAuthorized='true';
       window.GAO_AUTH_SESSION=session;
       resolveReady(session);
