@@ -10,7 +10,7 @@ function css(){if(document.getElementById('q142-css'))return;const s=document.cr
 
 #q142{color:#eef4ff}#q142 .q142-head h1,#q142 .q142-card h1,#q142 .q142-card h2,#q142 .q142-card h3{color:#eef4ff}#q142 .q142-sub,#q142 .eyebrow{color:#aec2d8}#q142 .q142-card{background:#19232f;color:#eef4ff;border:1px solid #304054;box-shadow:none}#q142 .q142-tabs button,#q142 .q142-btn,#q142 input,#q142 select,#q142 textarea{background:#131c27;color:#eef4ff;border:1px solid #40566e;border-radius:8px}#q142 .q142-tabs button.active,#q142 .q142-primary{background:#8ed5fa!important;color:#102338!important;border-color:#8ed5fa!important}#q142 a{color:#8ed5fa}#q142 .q142-head{flex-wrap:wrap}#q142 table{color:inherit}#q142 .q142-kpi.ok,#q142 .q142-kpi.warn{background:#19232f}
 `;document.head.appendChild(s)}
-function isLegacyRoute(){return location.pathname===LEGACY_ROUTE||location.pathname.startsWith(LEGACY_ROUTE+'/')}
+function isLegacyRoute(){return location.pathname===LEGACY_ROUTE}
 function isRepairPanel(){return /^\/producao\/costura(?:\/lancar)?\/?$/.test(location.pathname)}
 function isSewing(){return isRepairPanel()||location.hash==='#qualidade-costura'}
 function isWash(){return location.hash==='#qualidade-receitas-lavagem'}

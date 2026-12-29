@@ -1019,7 +1019,7 @@ function mountTextileSubmenu(shell) {
   document.querySelector('.gao-textile-subnav')?.remove();
   nav.classList.add('gao-textile-subnav');
   nav.setAttribute('aria-label', 'Submenu Enxoval e Tecidos');
-  moduleLink.after(nav);
+  if(window.GAONavigation){const target=document.querySelector('[data-nav-extension="enxoval"]');if(target)target.appendChild(nav);}else moduleLink.after(nav);
 }
 
 function render() {

@@ -96,6 +96,7 @@
   const submenuSelector='.gao-subnav,.gao-chemical-subnav,.gao-textile-subnav';
   const collapsedSubmenus=new Set();
   function setupSubmenus(side){
+    if(window.GAONavigation)return;
     for(const link of side.querySelectorAll('.gao-nav > a[href]')){
       const submenu=link.nextElementSibling;
       if(!submenu?.matches(submenuSelector)){

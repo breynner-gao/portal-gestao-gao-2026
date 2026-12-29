@@ -1,4 +1,4 @@
-import { mountQualityPeople } from './quality-people-v1.mjs?v=2';
+/* Gestão de Pessoas está no módulo restrito /rh/pessoas. */
 
 export const performanceRoutes = {
   // O Portal usa navegação por hash; a rota em pathname é interceptada
@@ -142,7 +142,7 @@ const state = {
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
-const isMainPath = () => location.pathname === '/indicadores-performance' || location.pathname.startsWith('/indicadores-performance/');
+const isMainPath = () => location.pathname === '/indicadores-performance';
 
 const isLegacyHash = () => `${location.pathname}${location.hash}` === performanceRoutes.legacy || location.hash === performanceRoutes.hash;
 
@@ -162,6 +162,7 @@ function go(replace = false) {
 }
 
 function ensureNav() {
+  if(window.GAONavigation)return;
   const nav = document.querySelector('.sidebar nav');
   if (!nav) return;
   let a = nav.querySelector('[data-indicators-link]');
@@ -257,7 +258,7 @@ function executive() {
     <article class="ip176-card"><h2>Principais desvios</h2><div class="ip176-empty">Exibir somente desvios calculados contra a meta aprovada.</div></article>
     <article class="ip176-card"><h2>Planos de ação</h2><div class="ip176-empty">Vincular responsáveis, prazo e evidência ao indicador em desvio.</div></article>
   </div>
-  <section class="ip176-card" data-quality-people aria-label="Gestão de Pessoas"></section>`;
+`;
 }
 
 function catalog() {
@@ -320,8 +321,8 @@ function render() {
     ['diagnostics', 'Diagnóstico']
   ];
   section.innerHTML = `<div class="ip176-hero"><p>Indicadores e Performance</p><h1>Painel Executivo — Gerência de Qualidade</h1><span>Dados operacionais integrados por fonte. O painel separa resultado calculado, validação pendente e ação necessária.</span></div><div class="ip176-toolbar"><label>Gerência<select><option>${esc(state.manager)}</option></select></label><label>Período<select><option>01/08/2026 a 30/09/2026</option></select></label><label>Status dos dados<select><option>Em diagnóstico</option><option>Validado</option><option>Não apurado</option></select></label></div>${state.message ? `<div class="ip176-message">${esc(state.message)}</div>` : ''}<div class="ip176-tabs">${tabs.map(([key, label]) => `<button type="button" data-tab="${key}" class="${state.tab === key ? 'active' : ''}">${esc(label)}</button>`).join('')}</div>${body()}`;
-  const people = section.querySelector('[data-quality-people]');
-  if (people) mountQualityPeople(people);
+
+
   section.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', event => {
     state.tab = event.currentTarget.dataset.tab || 'executive';
     render();

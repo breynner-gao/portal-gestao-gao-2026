@@ -11,6 +11,7 @@
   };
   const route = () => location.pathname;
   const routes = {
+    "/rouparia/solicitacoes/nova": ["Nova solicitação", ""],
     "/rouparia/solicitacoes/entrega": ["Solicitar entrega", "ROUPA_EXTRA"],
     "/rouparia/solicitacoes/coleta": ["Solicitar coleta", "COLETA_EXTRA"],
     "/rouparia/solicitacoes/forracao": ["Solicitar forração", "FORRACAO_LEITO"],
@@ -84,10 +85,13 @@
     return '<label>'+label+'<select id="'+id+'" '+(required?'required':'')+'><option value="">Selecione</option>'+items.map(x=>'<option value="'+esc(valueFn(x))+'">'+esc(textFn(x))+'</option>').join("")+'</select></label>';
   }
   function mountRequest(kind) {
-    const [title, type] = routes[route()];
+    const requestedRoute=route();
+    const [title] = routes[requestedRoute];
+    const types=[["ROUPA_EXTRA","Entrega / roupa extra"],["COLETA_EXTRA","Coleta"],["FORRACAO_LEITO","Forração"]];
+    const initial=new URLSearchParams(location.search).get("tipo")||"ROUPA_EXTRA";
     context().then(c => {
-      if (route() !== Object.keys(routes).find(k => routes[k][1] === type)) return;
-      const box = shell(title, "O pedido será registrado na fila operacional da Rouparia.", '<form id="r2-request"><div class="r2-grid">'+
+      if (route() !== requestedRoute) return;
+      const box = shell(title, "O pedido será registrado na fila operacional da Rouparia.", '<form id="r2-request"><div class="r2-grid"><label>Tipo de atendimento<select name="type" required>'+types.map(([value,label])=>'<option value="'+value+'" '+(initial===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
         selectMarkup(clients(c),"Cliente","r2-client",x=>x.id,x=>((x.code?x.code+" — ":"")+x.name))+
         '<label>Setor<select id="r2-sector" required><option value="">Selecione o cliente primeiro</option></select></label>'+
         '<label>Data desejada<input name="wanted_date" type="date" value="'+localDate()+'" required></label>'+
@@ -106,12 +110,13 @@
         e.preventDefault();
         const f = e.currentTarget, b = $("button[type=submit]",f), d = Object.fromEntries(new FormData(f));
         const sectorId = $("#r2-sector",box).value, cid = $("#r2-client",box).value;
+        if(!types.some(([type])=>type===d.type))return notice(box,"Selecione um tipo de atendimento válido.",true);
         if (!sectorsFor(c,cid).some(s=>s.id===sectorId)) return notice(box,"Selecione um setor autorizado.",true);
         b.disabled = true; b.textContent = "Enviando...";
         try {
           const observation = JSON.stringify({data_desejada:d.wanted_date,item_servico:d.item,quantidade:Number(d.quantity),prioridade:d.priority,detalhes:d.details||""});
-          await api("laundry_extra_requests", {}, "POST", {sector_id:sectorId,request_type:type,requested_at:isoNow(),status:"PENDENTE",requester_name:d.requester,created_by:c.uid||null,observation});
-          f.reset(); $("r2-client",box).value=""; $("#r2-sector",box).innerHTML='<option value="">Selecione o cliente primeiro</option>';
+          await api("laundry_extra_requests", {}, "POST", {sector_id:sectorId,request_type:d.type,requested_at:isoNow(),status:"PENDENTE",requester_name:d.requester,created_by:c.uid||null,observation});
+          f.reset(); $("#r2-client",box).value=""; $("#r2-sector",box).innerHTML='<option value="">Selecione o cliente primeiro</option>';
           notice(box,"Solicitação registrada na fila da Rouparia.");
         } catch (err) { notice(box,"Não foi possível gravar no Supabase: "+err.message,true); }
         finally { b.disabled=false; b.textContent="Enviar solicitação"; }
@@ -219,7 +224,7 @@
   function start() {
     const p=route();
     if(routes[p])return mountRequest(routes[p][1]);
-    if(p==="/rouparia/solicitacoes")return mountQueue().catch(e=>shell("Fila de solicitações",e.message,""));
+    if(p==="/rouparia/solicitacoes")return mountQueue(new URLSearchParams(location.search).get("tipo")==="FORRACAO_LEITO"?"FORRACAO_LEITO":"").catch(e=>shell("Fila de solicitações",e.message,""));
     if(p==="/rouparia/forracoes")return mountQueue("FORRACAO_LEITO").catch(e=>shell("Forrações",e.message,""));
     if(p==="/rouparia/ocorrencias")return mountOccurrence().catch(e=>shell("Ocorrências",e.message,""));
     if(p==="/rouparia/historico")return mountHistory().catch(e=>shell("Histórico",e.message,""));
