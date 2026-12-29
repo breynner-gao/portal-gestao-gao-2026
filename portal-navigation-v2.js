@@ -23,6 +23,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const urlOf=v=>new URL(typeof v==='string'?v:(v?.href||location.href),'https://portal.invalid');
 function normalize(value){
  const u=urlOf(value),path=u.pathname.replace(/\/+$/,'')||'/';
+ if(path==='/login')return '/#painel';
  const requests={'entrega':'ROUPA_EXTRA','coleta':'COLETA_EXTRA','forracao':'FORRACAO_LEITO','extra':'ROUPA_EXTRA'};
  const legacy=path.match(/^\/rouparia\/solicitacoes\/(entrega|coleta|forracao|extra)$/);
  if(legacy)return '/rouparia/solicitacoes/nova?tipo='+requests[legacy[1]];
