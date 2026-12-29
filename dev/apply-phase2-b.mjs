@@ -41,4 +41,3 @@ edit('src/rouparia-operations-v2.js',s=>{
  return s;
 });
 console.log('Menu e solicitação única preparados na cópia de homologação.');
-

@@ -9,8 +9,8 @@ const groups=[
   ['Central de Produção','/#producao-central'],['Relave','/quimicos/relave'],['Costura','/producao/costura'],['Análises químicas','/producao/analises-quimicas']]],
  ['quimicos','Químicos','/quimicos',[
   ['Painel de custos','/quimicos'],['Lançamentos','/quimicos?tela=lancamento'],['Histórico de custos','/quimicos?tela=historico'],['Produtos e fornecedores','/quimicos/produtos'],['Inventário','/quimicos/inventario'],['Compras de químicos','/quimicos/compras']]],
- ['qualidade','Qualidade','/qualidade',[
-  ['Rotina e gestão','/qualidade'],['Resíduos','/quimicos#residuos'],['Receitas de lavagem','/#qualidade-receitas-lavagem']]],
+ ['qualidade','Qualidade','/#qualidade',[
+  ['Rotina e gestão','/#qualidade'],['Resíduos','/quimicos#residuos'],['Receitas de lavagem','/#qualidade-receitas-lavagem']]],
  ['enxoval','Enxoval','/enxoval-tecidos',[
   ['Portal da Facção','/enxoval-tecidos/faccao'],['Gestão de Enxoval','/producao/gestao-enxoval']]],
  ['indicadores','Indicadores','/#indicadores-performance',[]],
@@ -29,6 +29,7 @@ function normalize(value){
  if(path==='/rouparia/forracoes')return '/rouparia/solicitacoes?tipo=FORRACAO_LEITO';
  if(path==='/compras'||u.hash==='#compras')return '/enxoval-tecidos?acao=compras';
  if(path==='/importacoes')return '/#importacoes';
+ if(path==='/qualidade'&&!u.hash)return '/#qualidade';
  if(path==='/quimicos/historico')return '/quimicos?tela=historico';
  if(path==='/quimicos/importacao')return '/#importacoes';
  const oldGroups={'#rouparia':'/rouparia','#quimicos':'/quimicos','#enxoval':'/enxoval-tecidos','#faccao':'/enxoval-tecidos/faccao','#indicadores':'/#indicadores-performance'};

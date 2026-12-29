@@ -771,9 +771,9 @@ function textileMenu(){return `    <nav class="lr150-dimension-nav" aria-label="
 <button type="button" data-fw-tab="buying">Necessidades</button>
 <button type="button" data-fw-tab="purchases">Compras</button>
 <button type="button" data-fw-tab="stock">Estoques</button>
-<button type="button" data-fw-tab="production">Produção</button>
+<button type="button" data-fw-tab="production">Ordens de produção</button>
 <button type="button" data-fw-tab="cost">Custos</button>
-<button type="button" data-fw-buy-tool="catalog">Cadastros</button>
+<button type="button" data-fw-buy-tool="catalog">Catálogo de enxoval</button>
 <button type="button" data-fw-tab="workbook">Importação da planilha</button>
 <button type="button" data-dimension-view="map">Mapa de peças, trocas e necessidade</button>
 <button type="button" data-dimension-view="movements">Movimentações</button>
@@ -1019,6 +1019,9 @@ function mountTextileSubmenu(shell) {
   document.querySelector('.gao-textile-subnav')?.remove();
   nav.classList.add('gao-textile-subnav');
   nav.setAttribute('aria-label', 'Submenu Enxoval e Tecidos');
+  if(window.GAONavigation){
+    nav.querySelectorAll('[data-fw-tab="workbook"],[data-dimension-view="imports"]').forEach(button=>{button.hidden=true;button.style.setProperty('display','none','important');});
+  }
   if(window.GAONavigation){const target=document.querySelector('[data-nav-extension="enxoval"]');if(target)target.appendChild(nav);}else moduleLink.after(nav);
 }
 
