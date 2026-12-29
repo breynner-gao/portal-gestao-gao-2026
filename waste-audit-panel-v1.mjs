@@ -1,4 +1,5 @@
 import { collectionEvents, collectionWasteCost, collectionIntervals, weeklyCollectionIntervals, collectionDivergences } from './waste-collection-intervals-v1.mjs?v=3';
+import { hospitalPeriodMetrics } from './waste-hospital-triage-v1.mjs?v=1';
 import { annualChartRows, formatWasteCostBRL, formatWasteCostCents, mountWasteChart } from './waste-audit-chart-v1.mjs?v=22';
 import { embedWasteReportPdfs, renderWasteManagementReport, wasteReportDateRange, wasteReportSpending } from './waste-management-report-v1.mjs?v=3';
 
@@ -271,6 +272,13 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     <p id="wa-report-status" class="waste-sub" role="status"></p>
   </section>
   <section class="waste-section wa-chart" id="wa-chart" aria-label="Gráfico por coletora"></section>
+  <section class="waste-section" aria-label="Triagem hospitalar CRM">
+    <h3>Triagem hospitalar · mesmo período das coletas</h3>
+    <p id="wa-hospitalPeriod" class="waste-sub"></p>
+    <div id="wa-hospitalSummary" style="overflow-x:auto"></div>
+    <p class="waste-sub">Referência operacional: resíduo e custo de TODAS as coletoras divididos pelo peso triado hospitalar bruto do CRM. A separação de resíduo e custo exclusivamente hospitalares ainda precisa ser confirmada. O peso bruto pode incluir a linha Lixo. Não equivale a indicador hospitalar líquido validado.</p>
+    <details><summary>Origem e conferência do peso hospitalar</summary><p id="wa-hospitalOrigin"></p></details>
+  </section>
   <section class="waste-section wa-chart" id="wa-costChart" hidden tabindex="-1">
     <div class="wa-chart-head">
       <h3 id="wa-costChartTitle">Custo por kg de roupa triada</h3>
@@ -1408,6 +1416,25 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
       (payments?.snapshot?' Baixas conferidas em '+date(payments.snapshot)+'.':'');
   }
 
+  function renderHospitalTriage(month,week,day){
+    const source=attachmentNames.crm_triage_by_sector_v2;
+    if(!source){el('hospitalPeriod').textContent='Triagem hospitalar ainda não importada neste ambiente.';return;}
+    const selected=d=>(month==='all'||d.startsWith(month))&&(week==='all'||liveWeek(d)===week)&&(!day||d===day);
+    const selectedMonths=[...new Set(source.days.filter(row=>selected(row.date)).map(row=>row.date.slice(0,7)))];
+    const measure=value=>Number.isFinite(value)?nf.format(value):'Sem base';
+    const lines=selectedMonths.map(key=>{
+      const fullMonth=week==='all'&&!day&&source.to>=new Date(Date.UTC(Number(key.slice(0,4)),Number(key.slice(5,7)),0)).toISOString().slice(0,10);
+      const financial=fullMonth?monthlyWasteTriageCost(key,annual?documented:data,live,payments,billingTitles):null;
+      const stats=hospitalPeriodMetrics(source,events,d=>selected(d)&&d.startsWith(key),financial);
+      return [date(stats.from)+' a '+date(stats.to),measure(stats.hospitalKg),measure(stats.collectedKg),
+        stats.gramsPerHospitalKg==null?'Sem base':measure(stats.gramsPerHospitalKg)+' g/kg',
+        stats.reaisPerHospitalKg==null?'Custo incompleto':formatWasteCostBRL(stats.reaisPerHospitalKg),
+        stats.costSource+' · '+stats.collections+' coletas'+(stats.unclassifiedKg>0?' · '+measure(stats.unclassifiedKg)+' kg sem classificação de cliente':'')];
+    });
+    el('hospitalPeriod').textContent='Segue os filtros de mês, semana e dia acima. Base hospitalar importada de '+date(source.from)+' a '+date(source.to)+'.';
+    table(el('hospitalSummary'),['Período','Hospitalar bruto (kg)','Coletoras total (kg)','Coletoras total / hospitalar','Custo total / hospitalar (R$/kg)','Cobertura e origem do custo'],lines);
+    el('hospitalOrigin').textContent=source.source+'. '+source.date_basis+'. '+source.orders+' comandas únicas; total geral reconciliado com o cartão CRM: '+measure(source.dashboard_total_kg)+' kg. '+source.classification_note+' Os dados de coleta e a triagem geral anteriores foram preservados. Não somamos esta base à geral.';
+  }
   function render(){
     renderIndcom();
     const week=el('week').value;
@@ -1418,6 +1445,7 @@ export function mountAudit(root,history,downloadDocument,loadSource,budgets=null
     el('cardPeriod').textContent=selectedDay?date(selectedDay):week!=='all'
       ?week+(month==='all'?'':' · '+monthName(month)):month==='all'?'Todos os meses':monthName(month);
     renderOperatingCards(month,week,selectedDay);
+    renderHospitalTriage(month,week,selectedDay);
     const bioPeriod = bioTitles.filter(([competence]) =>
       month === 'all' ? months.includes(competence) : competence === month
     );
