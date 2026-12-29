@@ -18,3 +18,7 @@ test('período sem triagem não produz indicador',()=>{
  const r=hospitalPeriodMetrics(source,[{date:'2026-12-01',weight:2500,cents:5000}],d=>d.startsWith('2026-12'));
  assert.equal(r.hospitalKg,null);assert.equal(r.gramsPerHospitalKg,null);assert.equal(r.reaisPerHospitalKg,null);
 });
+test('coleta posterior ao corte da triagem não entra no numerador',()=>{
+ const r=hospitalPeriodMetrics({...source,from:'2026-11-01',to:'2026-11-02'},[{date:'2026-11-01',weight:2500,cents:5000},{date:'2026-11-03',weight:90000,cents:999999}],()=>true);
+ assert.equal(r.collectedKg,25);assert.equal(r.costReais,50);assert.equal(r.collections,1);
+});

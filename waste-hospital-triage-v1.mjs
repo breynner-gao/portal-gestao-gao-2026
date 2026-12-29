@@ -1,7 +1,7 @@
 // Weights here are kg; collectionEvents stores hundredths of kg and costs in cents.
 export function hospitalPeriodMetrics(source,events,inPeriod,cost=null){
   const days=(source?.days??[]).filter(row=>inPeriod(row.date));
-  const collections=events.filter(row=>inPeriod(row.date));
+  const collections=events.filter(row=>inPeriod(row.date)&&(!source?.from||row.date>=source.from)&&(!source?.to||row.date<=source.to));
   const sum=key=>days.length?days.reduce((total,row)=>total+row[key],0):null;
   const hospitalKg=sum('hospital');
   const missingWeights=collections.filter(row=>!Number.isFinite(row.weight)).length;
