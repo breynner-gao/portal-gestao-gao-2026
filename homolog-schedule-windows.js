@@ -53,7 +53,7 @@
   const a=deactivate?clock(row.start_time):form.elements.start.value,b=deactivate?clock(row.end_time):form.elements.end.value,shift=deactivate?row.shift:form.elements.shift.value;
   if(!deactivate&&!valid(a,b,shift)){form.elements.end.setCustomValidity('Informe fim maior que início, dentro do turno.');form.reportValidity();return;}
   form.querySelectorAll('button').forEach(x=>x.disabled=true);
-  try{await rpc('homolog_save_window',{p_id:row.id,p_kind:row.kind,p_start:a||null,p_end:b||null,p_shift:shift,p_active:!deactivate&&form.elements.active.checked,p_expected_updated_at:row.updated_at});await load(true);message(deactivate?'Programação desativada, com histórico preservado.':'Janela salva. Alteração registrada na auditoria.');}
+  try{await rpc(deactivate?'homolog_deactivate_programming':'homolog_save_window',deactivate?{p_id:row.id,p_kind:row.kind,p_expected_updated_at:row.updated_at}:{p_id:row.id,p_kind:row.kind,p_start:a||null,p_end:b||null,p_shift:shift,p_active:form.elements.active.checked,p_expected_updated_at:row.updated_at});await load(true);message(deactivate?'Programação desativada, com histórico preservado.':'Janela salva. Alteração registrada na auditoria.');}
   catch(e){message(e.message,true);form.querySelectorAll('button').forEach(x=>x.disabled=false);}
  }
  function edit(row){
