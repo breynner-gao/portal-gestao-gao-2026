@@ -32,7 +32,7 @@
    });
  }
  let last=location.pathname;
- setInterval(()=>{
+ (window.GAO_FORM_GUARD?.interval||setInterval)(()=>{
    if(location.pathname!==last){restore();last=location.pathname;setTimeout(clean,60)}
    else clean();
  },250);

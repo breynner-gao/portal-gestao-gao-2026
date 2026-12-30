@@ -116,4 +116,4 @@ async function mount(){
     applyFilter();renderScheduleList(host);const tbody=document.querySelector('.laundry-schedule-table tbody');if(tbody){observer?.disconnect();observer=new MutationObserver(()=>{clearTimeout(relationRefreshTimer);relationRefreshTimer=setTimeout(refreshRelationsAndFilter,180)});observer.observe(tbody,{childList:true})}
   }catch(e){console.error('[GAO V55]',e);host.querySelector('#gao-program-client-list').innerHTML='<span>Não foi possível carregar os clientes/programações.</span>'}
 }
-let last='';setInterval(()=>{if(location.pathname!==last){last=location.pathname;selectedClient='';scheduleClient.clear();observer?.disconnect();observer=null}if(location.pathname==='/rouparia/contratos'){mount();hookAutoRefresh()}},500);
+let last='';(window.GAO_FORM_GUARD?.interval||setInterval)(()=>{if(location.pathname!==last){last=location.pathname;selectedClient='';scheduleClient.clear();observer?.disconnect();observer=null}if(location.pathname==='/rouparia/contratos'){mount();hookAutoRefresh()}},500);

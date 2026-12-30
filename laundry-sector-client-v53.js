@@ -21,5 +21,5 @@
   }
   installStyle();
   let last='';
-  setInterval(()=>{if(location.pathname!==last)last=location.pathname; relabel()},400);
+  (window.GAO_FORM_GUARD?.interval||setInterval)(()=>{if(location.pathname!==last)last=location.pathname; relabel()},400);
 })();

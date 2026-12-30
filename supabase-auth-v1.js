@@ -73,13 +73,23 @@
     }
     try{return await refreshPromise}finally{refreshPromise=null}
   };
+  let previousUserId;
+  function authorize(session){
+    const changed=previousUserId&&previousUserId!==session.user?.id;
+    if(changed){window.GAO_FORM_GUARD?.saveAll();location.reload();return;}
+    previousUserId=session.user?.id;window.GAO_AUTH_SESSION=session;window.GAO_AUTHENTICATED=true;
+    if(SB.includes('aotvwmuddqkqrvadngsn')){if(session.user?.app_metadata?.homologation!==true)throw Error('Use uma conta de teste da homologação.');window.GAO_HOMOLOG_AUTHENTICATED=true;}
+    document.body.dataset.gaoAuthorized='true';document.getElementById('gao-supabase-auth-gate')?.remove();resolveReady(session);
+  }
   window.GAO_REAUTHENTICATE=expectedToken=>{
+    window.GAO_FORM_GUARD?.saveAll();previousUserId=window.GAO_AUTH_SESSION?.user?.id||previousUserId;
     const current=read();
+    if(current&&expectedToken&&current.access_token!==expectedToken){window.GAO_AUTH_SESSION=current;return;}
     if(!current||current.access_token===expectedToken){
       clear();
       delete window.GAO_AUTH_SESSION;
     }
-    location.reload();
+    window.GAO_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;showGate();
   };
   const showGate=()=>{
     if(document.getElementById('gao-supabase-auth-gate'))return;
@@ -114,9 +124,7 @@
         const data=email
           ? await request('/auth/v1/token?grant_type=password',{email,password})
           : await request('/functions/v1/portal-login',{username,password});
-        save(data);
-        resolveReady(data);
-        location.reload();
+        authorize(save(data));
       }catch(err){
         error.textContent=err.message||'Usuário ou senha inválidos.';
         button.disabled=false;button.textContent='Entrar';
@@ -184,13 +192,15 @@
     if(event.key!==STORAGE||signingOut) return;
     const latest=read(),current=window.GAO_AUTH_SESSION;
     if(current&&(!latest||latest.user?.id!==current.user?.id)){
+      window.GAO_FORM_GUARD?.saveAll();previousUserId=current.user?.id;
       signingOut=true;window.GAO_AUTHENTICATED=false;delete document.body.dataset.gaoAuthorized;
       delete window.GAO_AUTH_SESSION;
-      location.reload();
+      signingOut=false;showGate();
     }else if(current&&latest){
       window.GAO_AUTH_SESSION=latest;
     }
   });
+  setInterval(async()=>{if(!window.GAO_AUTHENTICATED||signingOut)return;const session=read();if(session?.expires_at*1000>Date.now()+90000)return;try{await window.GAO_REFRESH_SESSION();}catch(error){if(expiredSession(error))window.GAO_REAUTHENTICATE(session?.access_token);}},30000);
   const restore=async()=>{
     if(booted)return;
     booted=true;
@@ -215,10 +225,7 @@
         const user=await check.json();
         if(!user.id)throw Error("Sessão inválida.");
       }catch(error){clear();delete window.GAO_AUTH_SESSION;showGate();return;}
-      window.GAO_AUTHENTICATED=true;
-      document.body.dataset.gaoAuthorized='true';
-      window.GAO_AUTH_SESSION=session;
-      resolveReady(session);
+      authorize(session);
     }else{
       showGate();
     }
