@@ -579,7 +579,7 @@ window.addEventListener('hashchange',()=>setTimeout(()=>mount(),80));
 // Em SPA o conteúdo pode ser reconstruído sem mudar a URL. Se #relave estiver ativo, remonta sempre que necessário.
 const obs=new MutationObserver(()=>{ensureTab();if(isRelaveRoute()&&!document.getElementById('rel122')){mounted=false;setTimeout(()=>mount(),20)}});
 obs.observe(document.documentElement,{childList:true,subtree:true});
-setInterval(()=>{ensureTab();if(isRelaveRoute()&&(!mounted||!document.getElementById('rel122'))&&getMountPoint())mount(true)},500);
+(window.GAO_FORM_GUARD?.interval||setInterval)(()=>{ensureTab();if(isRelaveRoute()&&(!mounted||!document.getElementById('rel122'))&&getMountPoint())mount(true)},500);
 window.addEventListener('resize',()=>fitRelave());
 setTimeout(()=>{ensureTab();mount();fitRelave()},300);
 })();

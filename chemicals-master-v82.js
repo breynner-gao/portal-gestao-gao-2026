@@ -49,5 +49,5 @@
  function mount(){if(location.pathname!==ROUTE)return;css();const n=nativeCard();if(!n)return;if(!n.dataset.chem81Native){n.dataset.chem81Native='1';n.style.display='none'}let x=document.getElementById('chem-v81');if(!x){x=document.createElement('section');x.id='chem-v81';n.after(x)}render()}
  function cleanup(){document.querySelectorAll('#chem-v81').forEach(e=>e.remove());unhideNative()}
  function tick(){const p=location.pathname;if(p!==last){last=p;cleanup();if(p===ROUTE){setTimeout(mount,50);setTimeout(mount,250)}}else if(p===ROUTE&&!document.getElementById('chem-v81'))mount()}
- const ps=history.pushState,rs=history.replaceState;history.pushState=function(){const r=ps.apply(this,arguments);queueMicrotask(tick);return r};history.replaceState=function(){const r=rs.apply(this,arguments);queueMicrotask(tick);return r};addEventListener('popstate',tick);setInterval(tick,500);tick();
+ const ps=history.pushState,rs=history.replaceState;history.pushState=function(){const r=ps.apply(this,arguments);queueMicrotask(tick);return r};history.replaceState=function(){const r=rs.apply(this,arguments);queueMicrotask(tick);return r};addEventListener('popstate',tick);(window.GAO_FORM_GUARD?.interval||setInterval)(tick,500);tick();
 })();

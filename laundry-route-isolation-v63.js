@@ -33,6 +33,6 @@
   history.replaceState=function(){const r=replace.apply(this,arguments);queueMicrotask(tick);return r};
   addEventListener('popstate',tick);
   addEventListener('hashchange',tick);
-  setInterval(tick,250);
+  (window.GAO_FORM_GUARD?.interval||setInterval)(tick,250);
   tick();
 })();

@@ -25,5 +25,5 @@ function build(){if(!isRoute())return;addCss();const host=document.getElementByI
 }
 let busy=false,timer=0;function schedule(){if(!isRoute())return;clearTimeout(timer);timer=setTimeout(()=>{if(busy)return;busy=true;try{build()}finally{busy=false}},180)}
 const mo=new MutationObserver(m=>{if(!isRoute())return; if(m.some(x=>[...x.addedNodes].some(n=>n.nodeType===1&&(n.id==='chem-v87'||n.querySelector?.('#chem-v87')))))schedule()});mo.observe(document.documentElement,{childList:true,subtree:true});
-window.addEventListener('popstate',schedule);document.addEventListener('click',e=>{if(isRoute()&&(e.target.closest?.('#chem-v87')||/Sugestão de compra/i.test(e.target.textContent||'')))setTimeout(schedule,250)});setInterval(()=>{if(isRoute()){hideLegacy();if(!document.getElementById('chem112-management'))schedule()}},900);schedule();
+window.addEventListener('popstate',schedule);document.addEventListener('click',e=>{if(isRoute()&&(e.target.closest?.('#chem-v87')||/Sugestão de compra/i.test(e.target.textContent||'')))setTimeout(schedule,250)});(window.GAO_FORM_GUARD?.interval||setInterval)(()=>{if(isRoute()){hideLegacy();if(!document.getElementById('chem112-management'))schedule()}},900);schedule();
 })();

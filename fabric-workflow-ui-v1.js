@@ -1902,5 +1902,5 @@ bindGaoDispatch({
  choices:map=>buildMapDispatchChoices(map,state,dispatchPrice,forecastIncluded)
 });
 new MutationObserver(mount).observe(document.documentElement,{childList:true,subtree:true});
-setInterval(mount,900);
+(window.GAO_FORM_GUARD?.interval||setInterval)(mount,900);
 })();

@@ -1171,7 +1171,7 @@ css.textContent+=`
 `;
 
 let last = '';
-setInterval(() => {
+(window.GAO_FORM_GUARD?.interval||setInterval)(() => {
   mountMenuToggle();
   if (location.pathname !== last) {
     last = location.pathname;
