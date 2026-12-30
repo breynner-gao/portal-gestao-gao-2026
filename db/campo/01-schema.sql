@@ -52,10 +52,12 @@ CREATE FUNCTION private.campo_manager() RETURNS boolean LANGUAGE sql STABLE SECU
  AND coalesce(a.name,m.role_name) IN('Administrador Geral','Administrador','Gestor','Gestor de Rouparia','Logística/Rouparia'));
 $$;
 CREATE FUNCTION private.campo_worker() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT auth.uid() IS NOT NULL AND EXISTS(SELECT 1 FROM public.campo_operators o JOIN public.profiles p ON p.id=o.profile_id WHERE o.profile_id=auth.uid() AND o.active AND p.active);
+ SELECT auth.uid() IS NOT NULL AND EXISTS(SELECT 1 FROM public.campo_operators o JOIN public.profiles p ON p.id=o.profile_id
+ JOIN public.memberships m ON m.profile_id=p.id JOIN public.organizations org ON org.id=m.organization_id LEFT JOIN public.access_roles a ON a.id=m.access_role_id
+ WHERE o.profile_id=auth.uid() AND o.active AND p.active AND m.active AND org.active AND org.kind='gao' AND coalesce(a.name,m.role_name)=o.role);
 $$;
 CREATE FUNCTION private.campo_owns(p_task uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT private.campo_worker() AND EXISTS(SELECT 1 FROM public.campo_tasks t WHERE t.id=p_task AND t.profile_id=auth.uid());
+ SELECT private.campo_worker() AND EXISTS(SELECT 1 FROM public.campo_tasks t WHERE t.id=p_task AND t.profile_id=auth.uid() AND public.gao_can_access_laundry_client(t.client_id));
 $$;
 CREATE FUNCTION private.campo_delivery_access(p_id uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT NOT EXISTS(SELECT 1 FROM public.campo_operators WHERE profile_id=auth.uid()) OR private.campo_manager()
