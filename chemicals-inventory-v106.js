@@ -71,5 +71,5 @@
  function tick(){if(location.pathname!==last){last=location.pathname;cleanup();if(location.pathname===ROUTE)setTimeout(()=>mount(),120)}else if(location.pathname===ROUTE&&!document.getElementById('chem-v106')&&window.GAO_CHEM_DB_READY!==false)mount()}
  window.addEventListener('gao-chem-db-ready',()=>{if(location.pathname===ROUTE){cleanup();setTimeout(()=>mount(true),30)}});
  window.addEventListener('storage',e=>{if(e.key===MASTER&&location.pathname===ROUTE){cleanup();setTimeout(()=>mount(true),30)}});
- setInterval(tick,400);addEventListener('popstate',tick);tick();
+ (window.GAO_FORM_GUARD?.interval||setInterval)(tick,400);addEventListener('popstate',tick);tick();
 })();

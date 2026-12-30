@@ -6,4 +6,4 @@ async function gaoScopeRpc(){if(window.GAO_AUTH_READY)await window.GAO_AUTH_READ
 window.gaoGetLaundryScope=gaoScopeRpc;
 window.gaoCanAccessClient=async id=>{const s=await gaoScopeRpc();return s.some(x=>x.client_id===id)};
 if(location.pathname.startsWith('/rouparia'))gaoScopeRpc().catch(e=>console.error('[GAO V59] escopo:',e));
-let gaoPrev='';setInterval(()=>{if(location.pathname!==gaoPrev){gaoPrev=location.pathname;if(location.pathname.startsWith('/rouparia'))gaoScopeRpc().catch(()=>{})}},700);
+let gaoPrev='';(window.GAO_FORM_GUARD?.interval||setInterval)(()=>{if(location.pathname!==gaoPrev){gaoPrev=location.pathname;if(location.pathname.startsWith('/rouparia'))gaoScopeRpc().catch(()=>{})}},700);
