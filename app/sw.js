@@ -1,7 +1,7 @@
-const VERSION='gao-campo-r1-6';
+const VERSION='gao-campo-r1-7';
 // Pages redireciona /app/index.html para /app/. Guardar a resposta canônica evita
 // responder a navegações com Response.redirected=true (ERR_FAILED no Chromium).
-const SHELL=['/app/','/app/campo.css','/app/config.js','/app/campo.js','/app/core.mjs','/app/store.mjs','/app/auth.mjs','/app/Inter.woff2','/app/icon.svg','/app/icon-192.png','/app/icon-512.png','/app/manifest.webmanifest'];
+const SHELL=['/app/','/app/campo.css','/app/config.js','/app/campo.js','/app/core.mjs','/app/store.mjs','/app/auth.mjs','/app/updates.mjs','/app/Inter.woff2','/app/icon.svg','/app/icon-192.png','/app/icon-512.png','/app/manifest.webmanifest'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL))));
 // Uma versão nova só é ativada após um clique explícito no aviso do app.
 self.addEventListener('message',event=>{if(event.data==='ACTIVATE_BY_USER')self.skipWaiting();});
