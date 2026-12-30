@@ -3,7 +3,7 @@
  'use strict';
  const dirty=new Set(),pending=new Map(),restored=new WeakSet(),TTL=24*60*60*1000;
  const originalInterval=window.setInterval.bind(window);
- let timer,flushing=false;
+ let timer,flushing=false,permitUnload=false;
  const identity=()=>window.GAO_AUTH_SESSION?.user?.id;
  const editable=e=>e?.matches?.('input:not([type=password]):not([type=hidden]):not([type=file]):not([type=submit]):not([type=button]),select,textarea,canvas.v622-signature')&&!e.closest('#gao-supabase-auth-gate,#gao-auth-timeout');
  const visible=e=>e.isConnected&&!e.closest('[hidden],.v622-folded')&&!!e.getClientRects().length;
@@ -33,7 +33,7 @@
   catch{scope.dataset.draftError='1';const status=document.getElementById('gao-editing-status');if(status)status.textContent='Rascunho não salvo no aparelho. Mantenha esta tela aberta.';}
  }
  function saveAll(){document.querySelectorAll('[data-gao-draft]').forEach(scope=>{if(dirty.has(scope))save(scope);});}
- function changed(e){const element=e.target;if(!editable(element)||element.closest(filters)||element.matches('input[type=search]'))return;const scope=element.closest('[data-gao-draft],form,dialog,.g61-modal,[role=dialog]')||element.closest('.gao-main');if(!scope)return;dirty.add(scope);clearTimeout(timer);timer=setTimeout(saveAll,200);notice();}
+ function changed(e){const element=e.target;if(!editable(element)||element.closest(filters)||element.matches('input[type=search]'))return;const scope=element.closest('[data-gao-draft]')||element.closest('form,dialog,.g61-modal,[role=dialog]')||element.closest('.gao-main');if(!scope)return;dirty.add(scope);clearTimeout(timer);timer=setTimeout(saveAll,200);notice();}
  function saved(scope){if(!scope)return;const id=scope.dataset.gaoDraft;if(id&&key(id))try{localStorage.removeItem(key(id));}catch{}dirty.delete(scope);}
  function restore(){
   for(const scope of document.querySelectorAll('[data-gao-draft]')){
@@ -47,13 +47,13 @@
   }
  }
  function latest(kind){if(!identity())return null;const prefix=key(kind+':');let result=null;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k.startsWith(prefix))continue;const d=JSON.parse(localStorage.getItem(k));if(Date.now()-d.savedAt<TTL&&(!result||d.savedAt>result.savedAt))result=d;}}catch{}return result;}
- function requestReload(){saveAll();if(hasChanges()&&!confirm('Você tem alterações não salvas. Atualizar a página? O rascunho de entrega/coleta ficará neste aparelho.'))return;location.reload();}
+ function requestReload(){saveAll();if(hasChanges()&&!confirm('Você tem alterações não salvas. Atualizar a página? O rascunho de entrega/coleta ficará neste aparelho.'))return;permitUnload=true;location.reload();}
  function versionAvailable(){if(document.getElementById('gao-new-version'))return;const b=document.createElement('button');b.id='gao-new-version';b.textContent='Nova versão disponível — atualizar';b.style.cssText='position:fixed;top:44px;right:12px;z-index:100001;background:#e4f4ff;color:#082d52;border:1px solid #1675b8;padding:12px;border-radius:10px';b.onclick=requestReload;document.body.append(b);}
  async function checkVersion(){if(!window.GAO_AUTHENTICATED)return;try{const r=await fetch('/portal-release.json',{cache:'no-store'});if(!r.ok)return;const next=await r.json();if(next.version&&next.version!==document.querySelector('meta[name=gao-release]')?.content)versionAvailable();}catch{}}
  document.addEventListener('input',changed,true);document.addEventListener('change',changed,true);document.addEventListener('gao:draft-change',changed,true);
  document.addEventListener('reset',e=>saved(e.target),true);
  document.addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a||!hasChanges()||a.target==='_blank'||e.ctrlKey||e.metaKey)return;const url=new URL(a.href,location.href);if(url.origin===location.origin&&url.pathname+url.search+url.hash!==location.pathname+location.search+location.hash&&!confirm('Você tem alterações não salvas. Deseja sair desta tela?')){e.preventDefault();e.stopImmediatePropagation();}},true);
- addEventListener('beforeunload',e=>{saveAll();if(hasChanges()){e.preventDefault();e.returnValue='Você tem alterações não salvas';}});
+ addEventListener('beforeunload',e=>{saveAll();if(hasChanges()&&!permitUnload){e.preventDefault();e.returnValue='Você tem alterações não salvas';}});
  addEventListener('pagehide',saveAll);
  let scheduled;new MutationObserver(mutations=>{if(mutations.every(m=>m.target.closest?.('#gao-editing-status,#gao-new-version')))return;clearTimeout(scheduled);scheduled=setTimeout(()=>{restore();notice();flush();},80);}).observe(document.documentElement,{childList:true,subtree:true});
  originalInterval(()=>{notice();flush();},1000);originalInterval(checkVersion,60000);

@@ -21,13 +21,13 @@ test('rascunho entrega recupera quantidade e assinatura, isolado por usuário',(
  const other=setup(s.storage,'u2'),unrelated=delivery(other);other.guard.restore();assert.equal(unrelated.input.value,'10');
 });
 test('rascunho da coleta sobrevive recarga e é removido somente após salvar',()=>{
- const s=setup();s.document.querySelector('main').innerHTML='<div class="g61-modal" data-gao-draft="collection:r1" data-gao-draft-meta="{&quot;runId&quot;:&quot;r1&quot;}"><input id="g61-bag" value="3"><input id="g61-weight" value="12.345"></div>';
+ const s=setup();s.document.querySelector('main').innerHTML='<div class="g61-modal" data-gao-draft="collection:r1" data-gao-draft-meta="{&quot;runId&quot;:&quot;r1&quot;}"><div role="dialog"><input id="g61-bag" value="3"><input id="g61-weight" value="12.345"></div></div>';
  const scope=s.document.querySelector('.g61-modal');s.guard.changed({target:scope.querySelector('#g61-weight')});s.guard.saveAll();assert.equal(s.guard.latest('collection').meta.runId,'r1');
  scope.querySelector('#g61-weight').value='';s.guard.restore();assert.equal(scope.querySelector('#g61-weight').value,'12.345');s.guard.saved(scope);assert.equal(s.guard.latest('collection'),null);
 });
 test('recarregar com alterações avisa e versão nova só recarrega por clique',()=>{
  const s=setup(),{input}=delivery(s);s.guard.changed({target:input});const event={preventDefault(){this.blocked=true}};s.listeners.beforeunload(event);assert.equal(event.blocked,true);assert.equal(event.returnValue,'Você tem alterações não salvas');
- s.guard.versionAvailable();assert.equal(s.reloads(),0);assert.equal(s.document.querySelector('#gao-new-version').textContent,'Nova versão disponível — atualizar');s.document.querySelector('#gao-new-version').click();assert.equal(s.reloads(),1);
+ s.guard.versionAvailable();assert.equal(s.reloads(),0);assert.equal(s.document.querySelector('#gao-new-version').textContent,'Nova versão disponível — atualizar');s.document.querySelector('#gao-new-version').click();assert.equal(s.reloads(),1);const explicit={preventDefault(){this.blocked=true}};s.listeners.beforeunload(explicit);assert.equal(explicit.blocked,undefined);
 });
 test('formulário de outro módulo também pausa atualização',()=>{
  const s=setup();s.document.querySelector('main').innerHTML='<form><textarea name="analise"></textarea></form>';assert.equal(s.guard.busy(),true);let calls=0;assert.equal(s.guard.defer('quality',()=>calls++),true);assert.equal(calls,0);assert.match(s.document.body.textContent,/Atualização pausada enquanto você preenche/);
