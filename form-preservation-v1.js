@@ -7,6 +7,7 @@
  const identity=()=>window.GAO_AUTH_SESSION?.user?.id;
  const editable=e=>e?.matches?.('input:not([type=password]):not([type=hidden]):not([type=file]):not([type=submit]):not([type=button]),select,textarea,canvas.v622-signature')&&!e.closest('#gao-supabase-auth-gate,#gao-auth-timeout');
  const visible=e=>e.isConnected&&!e.closest('[hidden],.v622-folded')&&!!e.getClientRects().length;
+ const filters='.v622-controls,.v622-tabs,.g61-controls,.g61-shifts,.v68-toolbar,.v68-custom,.r2-toolbar,.waste-audit-filters,.ga-toolbar,[class$="-filters"],[class$="-toolbar"],[data-gao-filter]';
  function hasChanges(){for(const scope of dirty)if(scope.isConnected)return true;return false;}
  function busy(){return hasChanges()||[...document.querySelectorAll('.gao-main form,dialog[open],.g61-modal,.v622-open .v622-detail,[role=dialog][aria-modal=true]')].some(e=>visible(e)&&[...e.querySelectorAll('input,textarea,select,canvas')].some(editable));}
  function notice(){
@@ -14,6 +15,7 @@
   let n=document.getElementById('gao-editing-status');
   if(!n){n=document.createElement('div');n.id='gao-editing-status';n.setAttribute('role','status');n.style.cssText='position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:99998;max-width:94vw;padding:10px 16px;border:1px solid #d9ac45;border-radius:10px;background:#fff4d6;color:#583e07;font:600 14px Segoe UI,sans-serif;box-shadow:0 3px 14px #0002;pointer-events:none';document.body.append(n);}
   n.hidden=!busy();if(n.textContent!=='Atualização pausada enquanto você preenche')n.textContent='Atualização pausada enquanto você preenche';
+  const locked=busy();document.querySelectorAll('.v622-controls input,.v622-controls select,.v622-tabs button,.g61-controls input,.g61-controls select,.g61-shifts button').forEach(e=>{if(locked&&!e.disabled){e.dataset.gaoEditLocked='1';e.disabled=true;}else if(!locked&&e.dataset.gaoEditLocked==='1'){delete e.dataset.gaoEditLocked;e.disabled=false;}});
  }
  function defer(key,fn){if(busy()){pending.set(key,fn);notice();return true;}return false;}
  function interval(fn,ms,...args){return originalInterval(()=>{if(!defer(fn,()=>fn(...args)))fn(...args);},ms);}
@@ -31,7 +33,7 @@
   catch{scope.dataset.draftError='1';const status=document.getElementById('gao-editing-status');if(status)status.textContent='Rascunho não salvo no aparelho. Mantenha esta tela aberta.';}
  }
  function saveAll(){document.querySelectorAll('[data-gao-draft]').forEach(scope=>{if(dirty.has(scope))save(scope);});}
- function changed(e){const element=e.target;if(!editable(element))return;const scope=element.closest('[data-gao-draft],form,dialog,.g61-modal,[role=dialog]')||element.closest('.gao-main');if(!scope)return;dirty.add(scope);clearTimeout(timer);timer=setTimeout(saveAll,200);notice();}
+ function changed(e){const element=e.target;if(!editable(element)||element.closest(filters)||element.matches('input[type=search]'))return;const scope=element.closest('[data-gao-draft],form,dialog,.g61-modal,[role=dialog]')||element.closest('.gao-main');if(!scope)return;dirty.add(scope);clearTimeout(timer);timer=setTimeout(saveAll,200);notice();}
  function saved(scope){if(!scope)return;const id=scope.dataset.gaoDraft;if(id&&key(id))try{localStorage.removeItem(key(id));}catch{}dirty.delete(scope);}
  function restore(){
   for(const scope of document.querySelectorAll('[data-gao-draft]')){
