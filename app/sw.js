@@ -1,4 +1,4 @@
-const VERSION='gao-campo-r1-2';
+const VERSION='gao-campo-r1-3';
 // Pages redireciona /app/index.html para /app/. Guardar a resposta canônica evita
 // responder a navegações com Response.redirected=true (ERR_FAILED no Chromium).
 const SHELL=['/app/','/app/campo.css','/app/config.js','/app/campo.js','/app/core.mjs','/app/store.mjs','/app/auth.mjs','/app/Inter.woff2','/app/icon.svg','/app/icon-192.png','/app/icon-512.png','/app/manifest.webmanifest'];
