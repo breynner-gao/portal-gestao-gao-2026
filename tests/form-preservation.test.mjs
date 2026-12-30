@@ -32,6 +32,9 @@ test('recarregar com alterações avisa e versão nova só recarrega por clique'
 test('formulário de outro módulo também pausa atualização',()=>{
  const s=setup();s.document.querySelector('main').innerHTML='<form><textarea name="analise"></textarea></form>';assert.equal(s.guard.busy(),true);let calls=0;assert.equal(s.guard.defer('quality',()=>calls++),true);assert.equal(calls,0);assert.match(s.document.body.textContent,/Atualização pausada enquanto você preenche/);
 });
+test('filtros não viram alterações não salvas nem bloqueiam o carregamento da seleção',()=>{
+ const s=setup();s.document.querySelector('main').innerHTML='<div class="v622-controls"><select><option>Cliente</option></select></div>';s.guard.changed({target:s.document.querySelector('select')});assert.equal(s.guard.hasChanges(),false);assert.equal(s.guard.busy(),false);
+});
 test('renovação de token mantém DOM e não recarrega; token concorrente é adotado',async()=>{
  const source=fs.readFileSync(new URL('../supabase-auth-v1.js',import.meta.url),'utf8'),session={access_token:'a',refresh_token:'r',expires_at:1,user:{id:'u1'}};let value=JSON.stringify(session),reloads=0;
  const ctx={console,Date,AbortController,AbortSignal,URLSearchParams,setInterval(){},setTimeout:()=>1,clearTimeout(){},location:{reload:()=>reloads++},localStorage:{getItem:()=>value,setItem:(k,v)=>value=v,removeItem:()=>value=null},document:{readyState:'loading',addEventListener(){},body:{dataset:{}},getElementById:()=>null},navigator:{},addEventListener(){},fetch:async()=>({ok:true,json:async()=>({...session,access_token:'b',refresh_token:'r2',expires_in:3600})})};ctx.window=ctx;
