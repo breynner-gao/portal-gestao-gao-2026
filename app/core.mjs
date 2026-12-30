@@ -1,6 +1,7 @@
 export const day=(date=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
 export const time=value=>value?new Date(value).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'}):'—';
-export const done=t=>['CONCLUIDO','CONCLUIDO_COM_FALHA','NAO_ENTREGUE','NAO_HOUVE_ENTREGA','NAO_REALIZADA','CANCELADO','CONCLUIDA','CANCELADA','LOCAL_SENT','LOCAL_REVIEW'].includes(t.status);
+export const done=t=>['CONCLUIDO','CONCLUIDO_COM_FALHA','NAO_ENTREGUE','NAO_HOUVE_ENTREGA','NAO_REALIZADA','CANCELADO','CONCLUIDA','CANCELADA','LOCAL_DONE','LOCAL_CLOSED','LOCAL_REVIEW'].includes(t.status);
+export const performed=t=>['CONCLUIDO','CONCLUIDO_COM_FALHA','CONCLUIDA','LOCAL_DONE'].includes(t.status);
 export function late(t,now=new Date()){return !done(t)&&!t.timing_pending&&!!t.window_end&&new Date(t.service_date+'T'+t.window_end+'-03:00')<now;}
 export const lack=(par,stock)=>Math.max(0,Number(par)-Number(stock||0));
 export const total=bags=>bags.reduce((n,b)=>n+Math.round(Number(b.weight)*1000),0)/1000;

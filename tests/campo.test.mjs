@@ -1,7 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {day,late,lack,total,weight,deliveryPayload,nextQueue} from '../app/core.mjs';
+import {day,late,lack,total,weight,deliveryPayload,nextQueue,done,performed} from '../app/core.mjs';
 test('dia operacional é São Paulo, inclusive virada UTC',()=>assert.equal(day(new Date('2026-12-31T01:00:00Z')),'2026-12-30'));
 test('falta usa o par e nunca fica negativa',()=>{assert.equal(lack(20,7),13);assert.equal(lack(20,25),0);});
+test('Não entregue encerra a tarefa sem contar como feita',()=>{for(const status of ['NAO_ENTREGUE','NAO_REALIZADA','CANCELADO','LOCAL_CLOSED','LOCAL_REVIEW']){assert.equal(done({status}),true);assert.equal(performed({status}),false);}assert.equal(performed({status:'CONCLUIDO'}),true);assert.equal(performed({status:'LOCAL_DONE'}),true);});
 test('atraso considera fim da janela e exclui horário pendente',()=>{const t={service_date:'2026-12-30',status:'PENDENTE',window_end:'09:00:00'};assert.equal(late(t,new Date('2026-12-30T12:01:00Z')),true);assert.equal(late({...t,timing_pending:true},new Date('2026-12-30T12:01:00Z')),false);assert.equal(late({...t,status:'CONCLUIDO'},new Date('2026-12-30T12:01:00Z')),false);});
 test('peso aceita vírgula e soma milésimos sem erro de ponto flutuante',()=>{assert.equal(weight('12,345'),12.345);assert.equal(total([{weight:.1},{weight:.2}]),.3);for(const n of ['','abc',0,-1,501,Infinity])assert.throws(()=>weight(n));});
 test('entrega exige todas as peças, recebedor e assinatura',()=>{const t={items:[{product_id:'p1'}]},d={receiver:'Maria',signature:'data:image/png;base64,abc',items:{p1:{stock:'3',delivered:'4'}}};assert.equal(deliveryPayload(t,d).items[0].delivered,4);assert.throws(()=>deliveryPayload(t,{...d,signature:''}));assert.throws(()=>deliveryPayload(t,{...d,items:{p1:{stock:'',delivered:'4'}}}));assert.throws(()=>deliveryPayload(t,{...d,items:{p1:{stock:'3',delivered:'-4'}}}));});
