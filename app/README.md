@@ -29,3 +29,9 @@ Cada envio possui UUID, conteúdo imutável, hora do fato e hora do recebimento.
 `node --test tests/campo.test.mjs` para cálculos, fila, validação, escopo e instalação. Executar também as regressões de sessão, entrega e coleta. `db/campo/TESTAR.sql` verifica transacionalmente gravação, assinatura obrigatória, idempotência, estoque, conflito, propriedade, ocorrência e coleta; tudo termina com ROLLBACK. As contagens reais e a conferência visual ficam no relatório externo ao repositório.
 
 Logo: texto branco provisório porque não foi anexado arquivo de marca nesta solicitação. Substituir pela imagem transparente fornecida pelo responsável, mantendo 34 px. Fonte Inter auto-hospedada, licença incluída.
+
+## Troca de usuário e regressão offline
+
+O topo de Meu dia identifica o profissional e oferece **Sair / trocar usuário**. Rascunhos são preservados por conta; envios locais pendentes ou em andamento bloqueiam a saída. A sessão encerrada é apenas a deste aparelho (scope local). A abertura de tarefa bloqueia redesenho concorrente da lista.
+
+Testes adicionais: `node --test tests/campo-exit.test.mjs`; para testes completos do formulário, instalar happy-dom@21.0.4 e fake-indexeddb@6.2.9 em pasta temporária, definir CAMPO_TEST_MODULES para essa pasta node_modules e executar `node --experimental-vm-modules --test --test-force-exit tests/campo-flow.test.mjs`. Usam dados fictícios, IndexedDB simulado e indisponibilidade de rede simulada, sem acessar Supabase. O teste físico de toque/instalação/modo avião exige o aparelho.
