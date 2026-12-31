@@ -1,0 +1,40 @@
+-- Teste funcional na homologação. Todos os lançamentos abaixo são revertidos.
+BEGIN;
+DO $$
+DECLARE uid uuid; other_uid uuid; tid uuid; did uuid; op uuid:=gen_random_uuid(); at_time timestamptz:=now(); p jsonb; r jsonb; n integer; cid uuid;
+BEGIN
+ SELECT id INTO uid FROM public.profiles WHERE username='homolog.campo.entrega1';
+ SELECT id INTO other_uid FROM public.profiles WHERE username='homolog.campo.entrega2';
+ PERFORM set_config('request.jwt.claim.sub',uid::text,true);
+ SELECT t.id,t.delivery_id INTO tid,did FROM public.campo_tasks t JOIN public.laundry_deliveries d ON d.id=t.delivery_id WHERE t.profile_id=uid AND t.service_date=(now() AT TIME ZONE 'America/Sao_Paulo')::date AND d.status='PENDENTE' LIMIT 1;
+ IF tid IS NULL THEN RAISE EXCEPTION 'Sem tarefa pendente para testar';END IF;
+ r:=public.campo_submit(op,tid,'start',at_time,'{}');
+ IF r->>'status'<>'sent' THEN RAISE EXCEPTION 'Início não gravado';END IF;
+ PERFORM public.campo_submit(op,tid,'start',at_time,'{}');
+ IF (SELECT count(*) FROM public.campo_submissions WHERE operation_id=op)<>1 THEN RAISE EXCEPTION 'Envio duplicado';END IF;
+ BEGIN PERFORM public.campo_submit(op,tid,'start',at_time,'{"mudou":true}');RAISE EXCEPTION 'Deveria rejeitar conteúdo alterado';EXCEPTION WHEN unique_violation THEN NULL;END;
+ SELECT jsonb_build_object('receiver','Teste transacional','signature','data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','started_at',at_time,'items',jsonb_agg(jsonb_build_object('product_id',i.product_id,'stock',3,'delivered',4))) INTO p FROM public.laundry_delivery_schedule_items i JOIN public.laundry_deliveries d ON d.schedule_id=i.schedule_id WHERE d.id=did;
+ BEGIN PERFORM public.campo_submit(gen_random_uuid(),tid,'delivery',at_time,p||'{"signature":""}');RAISE EXCEPTION 'Deveria exigir assinatura';EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Colete a assinatura%' THEN RAISE;END IF;END;
+ r:=public.campo_submit(gen_random_uuid(),tid,'delivery',at_time,p);
+ IF (SELECT status FROM public.laundry_deliveries WHERE id=did)<>'CONCLUIDO' THEN RAISE EXCEPTION 'Entrega não concluída';END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.campo_delivery_stock WHERE delivery_id=did AND stock=3) THEN RAISE EXCEPTION 'Estoque no setor não preservado';END IF;
+ r:=public.campo_submit(gen_random_uuid(),tid,'delivery',at_time,p);
+ IF r->>'status'<>'review' THEN RAISE EXCEPTION 'Conflito deveria ir à revisão';END IF;
+ PERFORM set_config('request.jwt.claim.sub',other_uid::text,true);
+ BEGIN PERFORM public.campo_submit(gen_random_uuid(),tid,'start',at_time,'{}');RAISE EXCEPTION 'Deveria negar tarefa de outro usuário';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM set_config('request.jwt.claim.sub',uid::text,true);
+ SELECT id INTO cid FROM public.campo_catalog WHERE kind='occurrence' AND active LIMIT 1;
+ r:=public.campo_submit(gen_random_uuid(),tid,'occurrence',at_time,jsonb_build_object('type_id',cid,'quantity',2,'notes','Teste transacional de ocorrência'));
+ IF NOT EXISTS(SELECT 1 FROM public.quality_occurrences WHERE id=(r->>'occurrence_id')::uuid AND source_type='ROUPARIA') THEN RAISE EXCEPTION 'Ocorrência não integrada ao portal';END IF;
+ SELECT id INTO uid FROM public.profiles WHERE username='homolog.campo.coleta1';PERFORM set_config('request.jwt.claim.sub',uid::text,true);
+ SELECT t.id INTO tid FROM public.campo_tasks t JOIN public.laundry_collection_runs_v2 c ON c.id=t.collection_id WHERE t.profile_id=uid AND t.service_date=(now() AT TIME ZONE 'America/Sao_Paulo')::date AND c.status='PENDENTE' LIMIT 1;
+ IF tid IS NULL THEN RAISE EXCEPTION 'Sem coleta pendente para testar';END IF;
+ op:=gen_random_uuid();p:=jsonb_build_object('started_at',at_time,'bags',jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'weight',12.345,'occurred_at',at_time),jsonb_build_object('id',gen_random_uuid(),'weight',7.655,'occurred_at',at_time)));
+ PERFORM public.campo_submit(op,tid,'collection',at_time,p);PERFORM public.campo_submit(op,tid,'collection',at_time,p);
+ IF (SELECT sum(b.weight_kg) FROM public.laundry_collection_bags_v2 b JOIN public.campo_tasks t ON t.collection_id=b.run_id WHERE t.id=tid)<>20 THEN RAISE EXCEPTION 'Soma incorreta ou sacos duplicados';END IF;
+ SELECT id INTO uid FROM public.profiles WHERE username='homolog.admin';PERFORM set_config('request.jwt.claim.sub',uid::text,true);
+ r:=public.campo_manage('catalog','{"kind":"reason","label":"Teste transacional de motivo"}');
+ IF NOT EXISTS(SELECT 1 FROM public.campo_catalog WHERE label='Teste transacional de motivo') THEN RAISE EXCEPTION 'Catálogo não editável';END IF;
+ RAISE NOTICE 'PASS: início, assinatura obrigatória, entrega, estoque, idempotência, conflito, proprietário, ocorrência, coleta e catálogo';
+END$$;
+ROLLBACK;

@@ -2,3 +2,7 @@
   Cache-Control: no-cache
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
+
+/app/*
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /app/
