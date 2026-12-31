@@ -37,6 +37,14 @@
  }
  async function load(force=false){
   if(busy)return;const program=location.pathname==='/rouparia/contratos';if(!program&&!location.pathname.startsWith('/rouparia'))return;
+  if(program){
+   const main=document.querySelector('.gao-main');if(!main)return;
+   attemptedPath=location.pathname;busy=true;
+   try{const {mountProgrammingWorkspace}=await import('/laundry-programming-workspace.mjs?v=1');await mountProgrammingWorkspace({endpoint,key,rpc,listRpc:'homolog_schedule_windows',saveRpc:'homolog_save_window'});}
+   catch(error){const note=document.createElement('p');note.setAttribute('role','alert');note.textContent='Não foi possível abrir a Programação: '+error.message;main.prepend(note);}
+   finally{busy=false;}
+   return;
+  }
   const parent=document.querySelector('.gao-main,main,.gao-body');if(!parent)return;attemptedPath=location.pathname;busy=true;
   try{
    const data=await rpc('homolog_schedule_windows');rows=data.rows||[];
