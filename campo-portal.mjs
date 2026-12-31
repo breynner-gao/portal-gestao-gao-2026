@@ -1,4 +1,6 @@
 // Painel de gestão adicional; preserva os cadastros e as ocorrências existentes.
+import {installCampoShortcut} from './campo-menu.mjs';
+installCampoShortcut();
 const cfg={url:'https://aotvwmuddqkqrvadngsn.supabase.co',key:'sb_publishable_ItinV-uY40ibPEegIcfotw_laEMvH-F'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(action='read',data={}){const r=await fetch(cfg.url+'/rest/v1/rpc/campo_manage',{method:'POST',headers:{apikey:cfg.key,Authorization:'Bearer '+window.GAO_AUTH_SESSION?.access_token,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_data:data})});const d=await r.json();if(!r.ok)throw Error(d.message||'Falha ao acessar gestão do Campo');return d;}
